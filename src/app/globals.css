@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------------------------------------------------------------------------
+ * Design tokens (single source of truth)
+ * Palette, layout dimensions, motion and elevation all live here.
+ * Components must reference tokens/tailwind utilities, never raw hex values.
+ * ------------------------------------------------------------------------- */
+
+:root {
+  /* Layout dimensions */
+  --sidebar-width: 15rem;
+  --sidebar-width-collapsed: 4rem;
+  --inspector-width: 18rem;
+  --toolbar-height: 3.5rem;
+  --timeline-height: 15rem;
+
+  /* Z-index scale */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-overlay: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Radius base */
+  --radius: 0.625rem;
+}
+
+@theme {
+  /* Palette */
+  --color-background: #101114;
+  --color-foreground: #f5f5f7;
+  --color-sidebar: #17181d;
+  --color-panel: #1d1f25;
+  --color-elevated: #252831;
+  --color-card: #1d1f25;
+  --color-card-foreground: #f5f5f7;
+  --color-popover: #1d1f25;
+  --color-popover-foreground: #f5f5f7;
+
+  --color-primary: #8b5cf6;
+  --color-primary-foreground: #f5f5f7;
+  --color-secondary: #252831;
+  --color-secondary-foreground: #f5f5f7;
+  --color-muted: #1d1f25;
+  --color-muted-foreground: #a1a1aa;
+  --color-accent: #252831;
+  --color-accent-foreground: #f5f5f7;
+  --color-destructive: #ef4444;
+  --color-destructive-foreground: #f5f5f7;
+
+  --color-success: #22c55e;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+
+  --color-border: #30323a;
+  --color-input: #30323a;
+  --color-ring: #8b5cf6;
+
+  --color-surface-1: #17181d;
+  --color-surface-2: #1d1f25;
+  --color-surface-3: #252831;
+  --color-text-secondary: #a1a1aa;
+  --color-text-muted: #71717a;
+
+  /* Typography */
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Radius */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.35);
+  --shadow-md: 0 8px 24px -8px rgb(0 0 0 / 0.55);
+  --shadow-lg: 0 16px 48px -12px rgb(0 0 0 / 0.65);
+
+  /* Motion */
+  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-slide-up: slide-up 200ms cubic-bezier(0.2, 0, 0, 1);
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes slide-up {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-border);
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-feature-settings:
+      "rlig" 1,
+      "calt" 1;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--color-primary) 35%, transparent);
+    color: var(--color-foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+  }
+
+  .token-sidebar-width {
+    width: var(--sidebar-width);
+  }
+  .token-inspector-width {
+    width: var(--inspector-width);
+  }
+}

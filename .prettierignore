@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+dist
+coverage
+playwright-report
+test-results
+pnpm-lock.yaml
+src-tauri/target
+src-tauri/gen
+src-tauri/icons
+public

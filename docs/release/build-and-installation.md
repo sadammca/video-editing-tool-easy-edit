@@ -1,0 +1,66 @@
+# Build and Installation — Video Studio 0.1.0
+
+Only the commands marked **Executed** were run during Phase 10 (macOS 15.x arm64, Node v24.23.0, pnpm 12.26.0). Everything else is documented intent and is marked **Not executed**.
+
+## 1. Prerequisites
+
+| Need | Version | Notes |
+|------|---------|-------|
+| Node.js | `.nvmrc` pins 22 LTS; Phase 10 used v24.23.0 | Both work for the web build and unit tests |
+| pnpm | 12.26.0 (`packageManager`) | Use the existing `pnpm-lock.yaml`; do not upgrade dependencies as part of a release |
+| Chrome / Chromium | any current | Playwright uses system Chrome (`channel: "chrome"`) and bundled Chromium (`pnpm exec playwright install chromium` once) |
+| Rust stable + Tauri 2 prerequisites | — | **Not installed here**; only needed for the desktop shell |
+| FFmpeg on `PATH` | libx264 + libvpx-vp9 build | Desktop export only; not bundled |
+
+## 2. Clean install and web build
+
+```bash
+pnpm install        # runs postinstall: copies @ffmpeg/core + lib into public/ffmpeg/
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm test:e2e
+pnpm build          # web build (Next.js)
+```
+
+`postinstall` (`scripts/copy-ffmpeg-core.mjs`) is required for browser export: without `public/ffmpeg/ffmpeg-core.{js,wasm}` and `public/ffmpeg/lib/`, the export dialog cannot render. The script skips with a warning if the packages are absent.
+
+Run the web build locally: `pnpm start` (after `pnpm build`) or `pnpm dev` for development. Serve over `http://localhost` or HTTPS: OPFS and WebAssembly instantiation require a secure context. No special response headers (COOP/COEP) are needed: the single-thread ffmpeg core is used.
+
+Deploying the web build is a hosting decision outside this repository; if deployed, see privacy notes about server logs.
+
+## 3. Desktop build (Tauri 2) — Not executed
+
+```bash
+pnpm build:desktop      # BUILD_TARGET=desktop next build (static export to out/) then removes out/ffmpeg
+pnpm rust:check
+pnpm rust:test
+pnpm desktop:dev
+pnpm desktop:build      # tauri build
+```
+
+- `pnpm build:desktop` is executable without Rust; see the audit for the result. `out/` excludes the 32 MB ffmpeg.wasm.
+- `pnpm rust:*`, `desktop:dev` and `desktop:build` were **not executed** (no toolchain). The Rust changes made in Phase 10 are therefore uncompiled.
+- **Installers cannot currently be produced**: `src-tauri/tauri.conf.json` has `"bundle": {"active": false}`, `src-tauri/icons/` is empty and there is no `Cargo.lock`. Enabling bundling requires application icons, a committed `Cargo.lock`, a decision on bundling FFmpeg (and its licence), and code signing/notarisation decisions. No installer is claimed for any platform.
+
+## 4. Version and release naming
+
+The single version is **0.1.0** (see `VERSION.md`). It must match in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and `src/config/app.ts`; `tests/unit/version-consistency.test.ts` enforces this. Use semantic versioning; release candidates use a `-rc.N` suffix (for example `0.1.0-rc.1`) applied to all four files together.
+
+## 5. Clean-install verification
+
+| Step | Result |
+|------|--------|
+| Fresh `pnpm install` from the lockfile in an empty directory | **Not executed** (a fresh checkout was not created; the existing working tree was used) |
+| `postinstall` script run on the existing tree and copies exist in `public/ffmpeg/` | Executed (files present; export works) |
+| First launch in a clean browser profile (no workspace) | Executed implicitly by the Playwright e2e runs, which start from a fresh browser context each time |
+| Clean-machine desktop install | **Not executed** (no installer exists) |
+
+## 6. Update strategy
+
+Video Studio has **no automatic updater and no cloud component**, by design.
+
+- **Web build:** users get a new version when they load the newly deployed build. Project files are versioned JSON; `ProjectMigrationService` migrates older `project.json` files on open, and the pre-restore snapshot/backups protect existing projects. Browser-stored projects survive a redeploy because OPFS belongs to the origin, not the build.
+- **Desktop build (when it exists):** manual download and reinstall. Project folders are outside the app bundle and are untouched by reinstalling. Do not enable the Tauri updater plugin: it contacts a remote server and is outside the local-first constraint.
+- **Before any upgrade:** use "Project backups" (editor toolbar) or copy the workspace folder.
+- **Rollback:** reinstall the previous build. Projects saved by a newer schema may not open in an older build; keep a backup before upgrading.

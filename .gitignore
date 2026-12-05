@@ -1,0 +1,52 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# next.js
+/.next/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+
+# ffmpeg.wasm (copied from node_modules by postinstall)
+/public/ffmpeg/ffmpeg-core.js
+/public/ffmpeg/ffmpeg-core.wasm
+/public/ffmpeg/lib/
+/public/ffmpeg-mt/
+
+# production
+/build
+/dist
+
+# testing
+/coverage
+/playwright-report
+/test-results
+/blob-report
+
+# rust / tauri
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/.tauri/
+
+# env
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# os
+.DS_Store
+Thumbs.db
+
+# editor
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*

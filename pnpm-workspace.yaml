@@ -1,0 +1,10 @@
+# pnpm 10+ reads these settings from pnpm-workspace.yaml (not package.json).
+# Only these dependencies may run install/build scripts. Keep this list minimal.
+onlyBuiltDependencies:
+  - esbuild
+  - "@tailwindcss/oxide"
+  - "@tauri-apps/cli"
+
+# The provided lockfile contains entries published within the default
+# minimumReleaseAge window in this environment; allow installation here.
+minimumReleaseAge: 0

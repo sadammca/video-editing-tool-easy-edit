@@ -1,0 +1,219 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Download,
+  History,
+  Redo2,
+  Save,
+  Settings2,
+  Undo2,
+} from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { BackupManagerDialog } from "@/features/projects/project-dialogs";
+import type { StudioProject } from "@/features/projects/types";
+import { useEditor } from "@/features/video-editor/editor-store";
+
+import { ExportDialog } from "./export-dialog";
+import { ProjectSettingsDialog } from "./project-settings-dialog";
+
+const SAVE_STATUS_LABEL: Record<string, string> = {
+  preview: "Preview only",
+  saved: "Saved",
+  unsaved: "Unsaved changes",
+  saving: "Saving…",
+  error: "Save failed",
+  recovery: "Recovery available",
+};
+
+export function EditorToolbar({
+  projectName,
+  project,
+  missingCount = 0,
+  recoveryAvailable = false,
+  onOpenMissingMedia,
+  onOpenRecovery,
+}: {
+  projectName: string;
+  project: StudioProject;
+  missingCount?: number;
+  recoveryAvailable?: boolean;
+  onOpenMissingMedia?: () => void;
+  onOpenRecovery?: () => void;
+}) {
+  const { state, dispatch, canUndo, canRedo, undo, redo, saveNow } = useEditor();
+  const [exportOpen, setExportOpen] = useState(false);
+  const [backupsOpen, setBackupsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const editing =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable;
+      if (editing) {
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveNow();
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          redo();
+        } else {
+          undo();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [redo, saveNow, undo]);
+
+  const effectiveStatus =
+    recoveryAvailable && state.saveStatus === "saved"
+      ? "recovery"
+      : state.saveStatus;
+
+  const badgeVariant =
+    effectiveStatus === "saved"
+      ? "success"
+      : effectiveStatus === "error"
+        ? "error"
+        : "warning";
+
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-sidebar px-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <Button asChild variant="ghost" size="icon" aria-label="Back to projects">
+          <Link href="/projects">
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+          </Link>
+        </Button>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold" title={projectName}>
+            {projectName}
+          </p>
+          <p className="text-[11px] text-text-muted">Local project · auto-saved to workspace</p>
+        </div>
+        <Badge variant={badgeVariant}>
+          {SAVE_STATUS_LABEL[effectiveStatus] ?? effectiveStatus}
+        </Badge>
+        {recoveryAvailable && onOpenRecovery ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpenRecovery}
+          >
+            Recover
+          </Button>
+        ) : null}
+        {missingCount > 0 && onOpenMissingMedia ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpenMissingMedia}
+            aria-label="Relink missing media"
+            className="border-warning/50 text-warning"
+          >
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+            {missingCount} missing
+          </Button>
+        ) : null}
+        {state.saveError ? (
+          <span className="truncate text-[11px] text-error" role="alert">
+            {state.saveError}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={undo}
+          disabled={!canUndo}
+          aria-label="Undo"
+          title="Undo (Ctrl/Cmd+Z)"
+        >
+          <Undo2 className="h-4 w-4" aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={redo}
+          disabled={!canRedo}
+          aria-label="Redo"
+          title="Redo (Ctrl/Cmd+Shift+Z)"
+        >
+          <Redo2 className="h-4 w-4" aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setBackupsOpen(true)}
+          aria-label="Project backups"
+          title="Backups & restore"
+        >
+          <History className="h-4 w-4" aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setSettingsOpen(true)}
+          aria-label="Project settings"
+          title="Project settings & export history"
+        >
+          <Settings2 className="h-4 w-4" aria-hidden />
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void saveNow()}
+          disabled={state.saveStatus === "saved" || state.saveStatus === "saving"}
+          aria-label="Save project"
+        >
+          <Save className="h-4 w-4" aria-hidden />
+          Save
+        </Button>
+        <Button size="sm" onClick={() => setExportOpen(true)}>
+          <Download className="h-4 w-4" aria-hidden />
+          Export
+        </Button>
+      </div>
+
+      <ExportDialog project={project} open={exportOpen} onOpenChange={setExportOpen} />
+      <BackupManagerDialog
+        project={project}
+        open={backupsOpen}
+        onOpenChange={setBackupsOpen}
+        onRestored={(restored) =>
+          dispatch({
+            type: "SYNC_EXTERNAL_COMPOSITION",
+            composition: restored.composition,
+          })
+        }
+      />
+      <ProjectSettingsDialog
+        project={project}
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        onSettingsApplied={(updated) =>
+          dispatch({
+            type: "SYNC_EXTERNAL_COMPOSITION",
+            composition: updated.composition,
+          })
+        }
+      />
+    </header>
+  );
+}
