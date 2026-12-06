@@ -99,6 +99,7 @@ docs/               design system, testing, phase reports
 ## Documentation
 
 - `docs/WORKING-PROCESS.md` — end-to-end working process
+- `docs/versions/` — version-wise working steps (`v0.1.0`, `v0.2.0`)
 - `docs/SALE-READINESS.md` — buyer disclosure / sale readiness one-pager
 - `NEXTJS-ARCHITECTURE.md`, `APP-ROUTER-STRUCTURE.md`, `TAURI-INTEGRATION.md`
 - `MEDIA-ENGINE-ARCHITECTURE.md`, `STORAGE-ARCHITECTURE.md`,

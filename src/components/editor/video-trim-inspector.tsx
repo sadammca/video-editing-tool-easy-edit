@@ -29,7 +29,11 @@ import {
 import { useEditor } from "@/features/video-editor/editor-store";
 import { usePlatform } from "@/hooks/use-platform";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { MIN_CLIP_DURATION_MS } from "@/lib/composition/defaults";
+import {
+  MIN_CLIP_DURATION_MS,
+  resolveTargetTrack,
+  tracksOfKind,
+} from "@/lib/composition/defaults";
 import {
   formatPreciseTimecode,
   parseTimecodeInput,
@@ -70,10 +74,15 @@ export function VideoTrimInspector({ project }: { project: StudioProject }) {
   const composition = state.composition;
   const fps = composition.settings.frameRate;
 
-  const videoTrack = composition.tracks.find((item) => item.kind === "video") ?? null;
-  const videos = videoTrack
-    ? sortedClips(videoTrack).filter((clip): clip is VideoClip => clip.type === "video")
-    : [];
+  const videoTracks = tracksOfKind(composition, "video");
+  const videos = videoTracks.flatMap((track) =>
+    sortedClips(track).filter((clip): clip is VideoClip => clip.type === "video"),
+  );
+  const videoTrack = resolveTargetTrack(
+    composition,
+    "video",
+    state.selectedTrackId,
+  );
   const clip = selectedClip?.type === "video" ? (selectedClip as VideoClip) : null;
 
   const [inInput, setInInput] = useState("");
@@ -613,7 +622,9 @@ export function VideoTrimInspector({ project }: { project: StudioProject }) {
           size="sm"
           variant="destructive"
           onClick={() => {
-            updateComposition((next) => removeClip(next, clip.id));
+            updateComposition((next) =>
+              removeClip(next, clip.id, { ripple: state.rippleDeleteEnabled }),
+            );
             dispatch({ type: "CLEAR_CLIP_SELECTION" });
           }}
         >

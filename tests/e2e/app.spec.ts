@@ -89,9 +89,9 @@ test("editor exposes all Phase 05 tools and completes full Image-to-Video workfl
   await page.getByRole("button", { name: "Save watermark preset" }).click();
   await expect(page.getByText(/Saved preset "E2E Watermark"/)).toBeVisible();
 
-  // Configure Animation & Transitions on first image
-  await timeline.getByRole("button", { name: "sample.png", exact: true }).first().click();
+  // Configure Animation & Transitions on the first visual clip (image/video).
   await tools.getByRole("button", { name: "Animation & Transitions" }).click();
+  await page.getByRole("button", { name: "Select first visual clip" }).click();
   await expect(page.getByRole("button", { name: "Preview animation" })).toBeVisible();
 
   // Preview playback
@@ -138,7 +138,7 @@ test("rectangles and circles can be dragged, resized and recoloured, including n
   };
 
   // Rectangle: drag to a new position.
-  await page.getByRole("button", { name: "Rectangle", exact: true }).click();
+  await page.getByLabel("Add shape").selectOption("rectangle");
   const rect = preview.locator("[data-shape-id]").first();
   await expect(rect).toBeVisible();
   const rectBefore = await centerOf(rect);
@@ -151,8 +151,11 @@ test("rectangles and circles can be dragged, resized and recoloured, including n
   expect(rectAfter.x - rectBefore.x).toBeGreaterThan(100);
   expect(rectAfter.y - rectBefore.y).toBeGreaterThan(40);
 
-  // Resize with the corner handle.
-  const handle = page.getByLabel("Composition preview").getByRole("button", { name: /^Resize / });
+  // Resize with a corner handle.
+  const handle = page
+    .getByLabel("Composition preview")
+    .getByRole("button", { name: /^Resize / })
+    .last();
   const handleBox = (await handle.boundingBox())!;
   await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
   await page.mouse.down();
@@ -160,21 +163,38 @@ test("rectangles and circles can be dragged, resized and recoloured, including n
   await page.mouse.up();
   expect((await centerOf(rect)).width).toBeGreaterThan(rectBefore.width + 20);
 
-  // Colours: swatch fill, then no fill keeps a visible border.
-  const fillLayer = rect.locator("div").first();
+  // Rotate with the top knob; inspector Rotation should leave 0°.
+  const rotate = page.getByLabel("Composition preview").getByRole("button", { name: /^Rotate / });
+  const rotateBox = (await rotate.boundingBox())!;
+  await page.mouse.move(rotateBox.x + rotateBox.width / 2, rotateBox.y + rotateBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rotateBox.x + 70, rotateBox.y + 40, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByRole("slider", { name: "Rotation" })).not.toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
+
+  // Colours: swatch fill, then no fill keeps a visible border on the SVG geometry.
+  const rectGeom = rect.locator("svg rect").first();
   await page.getByRole("button", { name: "Fill color: Red" }).click();
-  await expect(fillLayer).toHaveCSS("background-color", "rgb(239, 68, 68)");
+  await expect(rectGeom).toHaveAttribute("fill", "#ef4444");
   await page.getByRole("button", { name: "Fill color: No fill" }).click();
-  await expect(fillLayer).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(fillLayer).not.toHaveCSS("border-top-width", "0px");
+  await expect(rectGeom).toHaveAttribute("fill", "none");
+  await expect(rectGeom).not.toHaveAttribute("stroke", "none");
   await page.getByRole("button", { name: "Border color: Blue" }).click();
-  await expect(fillLayer).toHaveCSS("border-top-color", "rgb(59, 130, 246)");
+  await expect(rectGeom).toHaveAttribute("stroke", "#3b82f6");
+
+  // Inner text sits inside the selected shape on the preview.
+  await page.getByLabel("Shape inner text").fill("Deal");
+  await expect(rect.getByText("Deal")).toBeVisible();
 
   // Circle: round, draggable.
-  await page.getByRole("button", { name: "Circle", exact: true }).click();
+  await page.getByLabel("Add shape").selectOption("circle");
   const circle = preview.locator("[data-shape-id]").nth(1);
   await expect(circle).toBeVisible();
-  await expect(circle.locator("div").first()).toHaveCSS("border-top-left-radius", "9999px");
+  await expect(circle).toHaveAttribute("data-shape-kind", "circle");
+  await expect(circle.locator("circle")).toHaveCount(1);
   const circleBefore = await centerOf(circle);
   await page.mouse.move(circleBefore.x, circleBefore.y);
   await page.mouse.down();
@@ -186,13 +206,14 @@ test("rectangles and circles can be dragged, resized and recoloured, including n
 
   // Typed colour code applies to the selected circle (and bad codes do not).
   const hex = page.getByLabel("Fill color hex code");
+  const circleGeom = circle.locator("svg circle").first();
   await hex.fill("#E13737");
-  await expect(circle.locator("div").first()).toHaveCSS("background-color", "rgb(225, 55, 55)");
+  await expect(circleGeom).toHaveAttribute("fill", "#e13737");
   await hex.fill("#12");
   await expect(hex).toHaveAttribute("aria-invalid", "true");
-  await expect(circle.locator("div").first()).toHaveCSS("background-color", "rgb(225, 55, 55)");
+  await expect(circleGeom).toHaveAttribute("fill", "#e13737");
   await hex.fill("0af");
-  await expect(circle.locator("div").first()).toHaveCSS("background-color", "rgb(0, 170, 255)");
+  await expect(circleGeom).toHaveAttribute("fill", "#00aaff");
 
   // Layers list shows every shape; select one, then delete another.
   const layers = page.getByRole("list", { name: "Text and shape layers" });
@@ -207,6 +228,41 @@ test("rectangles and circles can be dragged, resized and recoloured, including n
   await layers.getByRole("button", { name: "Delete Circle 1" }).click();
   await expect(layers.getByRole("listitem")).toHaveCount(2);
   await expect(preview.locator("[data-shape-id]")).toHaveCount(2);
+});
+
+test("text overlays can be dragged on the preview canvas", async ({ page }) => {
+  await page.goto("/projects");
+  await page.getByRole("main").getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Project name").fill("Text Drag E2E");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(page).toHaveURL(/\/editor\?project=/);
+
+  await page.getByLabel("Import media files").setInputFiles(["tests/fixtures/sample.png"]);
+  await expect(page.getByText("Imported 1 file.")).toBeVisible();
+  await page.getByRole("region", { name: "Media library" }).getByRole("button", { name: "All" }).click();
+  await page.getByRole("button", { name: "Add to timeline" }).click();
+
+  await page.getByRole("navigation", { name: "Editor tools" }).getByRole("button", { name: "Text & Overlays" }).click();
+  await page.getByRole("button", { name: "Add text" }).click();
+
+  const preview = page.getByLabel("Composition preview");
+  const text = preview.locator("[data-text-id]").first();
+  await expect(text).toBeVisible();
+
+  const before = (await text.boundingBox())!;
+  const start = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 80, start.y + 50, { steps: 8 });
+  await page.mouse.up();
+
+  const after = (await text.boundingBox())!;
+  expect(after.x - before.x).toBeGreaterThan(50);
+  expect(after.y - before.y).toBeGreaterThan(30);
+  await expect(page.getByRole("slider", { name: "Position X" })).not.toHaveAttribute(
+    "aria-valuenow",
+    "0",
+  );
 });
 
 test("settings and help pages render", async ({ page }) => {
@@ -241,7 +297,7 @@ test("imports, persists and de-duplicates local media", async ({ page }) => {
   await expect(page.getByText(/duplicate skipped/)).toBeVisible();
 
   await page.getByRole("button", { name: /sample\.png/ }).click();
-  await page.getByRole("button", { name: /^Remove/ }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("button", { name: /sample\.png/ })).toHaveCount(0);
 });
 
@@ -365,7 +421,7 @@ test("visual trim bar and Delete key remove overlays with undo", async ({ page }
   await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "Title", exact: true }).click();
   await page.keyboard.press("Delete");
   await expect(page.getByLabel("Composition preview").getByText("Your title")).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Undo" }).click();
   await expect(page.getByLabel("Composition preview").getByText("Your title")).toBeVisible();
   await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "Title", exact: true }).click();
   await page.keyboard.press("Backspace");

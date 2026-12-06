@@ -63,7 +63,10 @@ export function Sidebar({
         </div>
         {showLabels ? (
           <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">
-            {APP_CONFIG.name}
+            {APP_CONFIG.name}{" "}
+            <span className="font-mono text-[11px] font-normal text-text-muted">
+              v{APP_CONFIG.version}
+            </span>
           </span>
         ) : null}
         {onRequestClose ? (

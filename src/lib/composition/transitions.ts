@@ -31,13 +31,28 @@ export const MIN_TRANSITION_MS = 100;
 /** Number of discrete blur steps; the preview and the export both quantise to these. */
 export const BLUR_LEVELS = 8;
 
-/** Draw order: videos sit above images, held outgoing clips sit just below their successor. */
-export function visualBaseZ(clip: VisualClip): number {
-  return clip.type === "video" ? 4 : 0;
+/**
+ * Draw order: videos sit above images; higher `trackOrder` paints above lower.
+ * Held outgoing clips sit just below their successor (callers subtract 1).
+ */
+export function visualBaseZ(clip: VisualClip, trackOrder = 0): number {
+  const typeBase = clip.type === "video" ? 4 : 0;
+  return typeBase + trackOrder * 10;
 }
 
-export function mainLayerZ(clip: VisualClip): number {
-  return visualBaseZ(clip) + Math.min(0.9, clip.layerOrder / 1000);
+export function mainLayerZ(clip: VisualClip, trackOrder = 0): number {
+  return visualBaseZ(clip, trackOrder) + Math.min(0.9, clip.layerOrder / 1000);
+}
+
+/** Map clip id → owning track order for z-stacking. */
+export function trackOrderByClipId(composition: ProjectComposition): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const track of composition.tracks) {
+    for (const clip of track.clips) {
+      map.set(clip.id, track.order);
+    }
+  }
+  return map;
 }
 
 /** Blur sigma at the highest level, as a fraction of the canvas width. */
@@ -164,7 +179,10 @@ export function visualClips(composition: ProjectComposition): VisualClip[] {
   return result.sort((a, b) => a.startMs - b.startMs || a.id.localeCompare(b.id));
 }
 
-/** The clip that ends where `target` starts (within tolerance), or `null`. */
+/**
+ * The clip that ends where `target` starts (within tolerance), or `null`.
+ * Only considers candidates on the same track (per-track transitions).
+ */
 export function findPreviousVisualClip(
   clips: readonly VisualClip[],
   target: VisualClip,
@@ -173,6 +191,7 @@ export function findPreviousVisualClip(
   let bestGap = Infinity;
   for (const candidate of clips) {
     if (candidate.id === target.id) continue;
+    if (candidate.trackId !== target.trackId) continue;
     if (candidate.startMs >= target.startMs) continue;
     const gap = Math.abs(clipEnd(candidate) - target.startMs);
     if (gap <= TRANSITION_ADJACENCY_TOLERANCE_MS && gap < bestGap) {
@@ -253,22 +272,30 @@ export interface TransitionBoundary {
   atMs: number;
 }
 
-/** Every pair of touching clips, whether or not a transition is set. */
+/** Every pair of touching clips on the same track, whether or not a transition is set. */
 export function listTransitionBoundaries(composition: ProjectComposition): TransitionBoundary[] {
   const clips = visualClips(composition);
+  const byTrack = new Map<string, VisualClip[]>();
+  for (const clip of clips) {
+    const list = byTrack.get(clip.trackId) ?? [];
+    list.push(clip);
+    byTrack.set(clip.trackId, list);
+  }
   const boundaries: TransitionBoundary[] = [];
-  for (const toClip of clips) {
-    const fromClip = findPreviousVisualClip(clips, toClip);
-    if (!fromClip) continue;
-    const maxDurationMs = maxTransitionDurationMs(fromClip, toClip);
-    boundaries.push({
-      fromClip,
-      toClip,
-      transition: toClip.transition,
-      resolved: resolveFor(fromClip, toClip),
-      maxDurationMs,
-      atMs: toClip.startMs,
-    });
+  for (const trackClips of byTrack.values()) {
+    for (const toClip of trackClips) {
+      const fromClip = findPreviousVisualClip(trackClips, toClip);
+      if (!fromClip) continue;
+      const maxDurationMs = maxTransitionDurationMs(fromClip, toClip);
+      boundaries.push({
+        fromClip,
+        toClip,
+        transition: toClip.transition,
+        resolved: resolveFor(fromClip, toClip),
+        maxDurationMs,
+        atMs: toClip.startMs,
+      });
+    }
   }
   return boundaries;
 }

@@ -372,10 +372,28 @@ function parseClip(
       return {
         ...base,
         type: "shape",
-        shape: oneOf(source.shape, ["rectangle", "circle"] as const, "rectangle"),
+        shape: oneOf(
+          source.shape,
+          [
+            "rectangle",
+            "rounded-rectangle",
+            "circle",
+            "ellipse",
+            "triangle",
+            "diamond",
+            "line",
+            "arrow",
+          ] as const,
+          "rectangle",
+        ),
         fill: source.fill === null ? null : hexColor(source.fill, "#ffffff"),
         stroke: hexColor(source.stroke, "#ffffff"),
         strokeWidth: Math.max(0, number(source.strokeWidth, 0)),
+        text: string(source.text, ""),
+        textColor: hexColor(source.textColor, "#111827"),
+        fontFamily: string(source.fontFamily, "Inter"),
+        fontSize: Math.max(8, number(source.fontSize, 36)),
+        fontWeight: oneOf(source.fontWeight, ["300", "400", "500", "600", "700"] as const, "600"),
         transform: transform(source.transform),
       } satisfies ShapeClip;
     case "logo":
@@ -565,6 +583,15 @@ export function migrateCompositionPayload(value: unknown): {
         warning: null,
       };
     }
+  }
+
+  // v1 → v2: multi-track-ready schema (normalized orders applied in ensureDefaultTracks).
+  if (rawVersion === null || rawVersion < COMPOSITION_SCHEMA_VERSION) {
+    return {
+      data: { ...source, schemaVersion: COMPOSITION_SCHEMA_VERSION },
+      migratedFrom: rawVersion ?? 0,
+      warning: null,
+    };
   }
 
   return { data: source, migratedFrom: null, warning: null };

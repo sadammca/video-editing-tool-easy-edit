@@ -1,6 +1,6 @@
 # Easy Editing — Full Working Process
 
-> **Version:** 0.1.0 (pre-release, NOT READY for production)  
+> **Version:** 0.2.0 (pre-release, NOT READY for production)  
 > **Stack:** Next.js 16 + React 19 + TypeScript + Tailwind 4 + Tauri 2  
 > **Model:** Local-first — no accounts, auth, cloud, collaboration, or uploads
 
@@ -9,6 +9,8 @@ data flow, persistence, and how to develop/test it. Prefer this plus `docs/relea
 over older README “Current limitations” notes (some are stale).
 
 **Sale / buyer disclosure:** [SALE-READINESS.md](./SALE-READINESS.md) · demo recipe [demo/DEMO-PROJECT.md](./demo/DEMO-PROJECT.md) · licence [release/licence-decision.md](./release/licence-decision.md)
+
+**Version-wise working steps:** [versions/README.md](./versions/README.md) · [v0.2.0](./versions/v0.2.0/WORKING-STEPS.md) · [v0.1.0](./versions/v0.1.0/WORKING-STEPS.md)
 
 ---
 
@@ -340,6 +342,7 @@ pnpm rust:check / rust:test
 | 08 | Project management / storage |
 | 09 | Performance baselines — **missing** |
 | 10 | Final QA / security / release prep |
+| 11 | Multi-track timeline (v0.2.0) — video/audio tracks, reorder, ripple |
 
 **Verdict:** NOT READY. Browser path is the supported evaluation path. Open blockers include unverified desktop, security issues on filesystem/FFmpeg args (S-1/S-2), licensing, and no installers.
 

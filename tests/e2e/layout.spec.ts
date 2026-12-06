@@ -59,7 +59,21 @@ test.describe("editor layout matrix", () => {
       expect(chromeBox.x + chromeBox.width).toBeLessThanOrEqual(timelineBox.x + timelineBox.width + 1);
     }
     await expect(page.getByLabel("Split selected clip at playhead")).toBeVisible();
-    await expect(page.getByLabel("Zoom out timeline")).toBeVisible();
+    await expect(page.getByLabel("Add video track")).toBeVisible();
+    await expect(page.getByLabel("Add audio track")).toBeVisible();
+    await expect(page.getByLabel("Ripple delete")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "Undo" })).toBeVisible();
+    if (width >= 1024) {
+      await page.getByLabel("Add video track").click();
+      await expect(page.getByLabel("Reorder Video 2 track")).toBeVisible();
+      await expect(page.locator('[data-track-badge="V2"]')).toBeVisible();
+    }
+    // Desktop editor chrome (≥768) uses a zoom slider; phones keep ± buttons.
+    if (width >= 768) {
+      await expect(page.getByRole("slider", { name: "Timeline zoom" })).toBeVisible();
+    } else {
+      await expect(page.getByLabel("Zoom out timeline")).toBeVisible();
+    }
 
     if (width >= 1024) {
       const zoom = page.getByLabel("Preview zoom");

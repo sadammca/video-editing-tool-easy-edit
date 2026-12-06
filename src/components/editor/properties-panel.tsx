@@ -43,8 +43,10 @@ import {
   DEFAULT_TRANSFORM,
   MIN_CLIP_DURATION_MS,
   SHAPE_COLOR_SWATCHES,
+  resolveTargetTrack,
 } from "@/lib/composition/defaults";
 import { imageClips } from "@/lib/composition/evaluation";
+import { SHAPE_KIND_OPTIONS, shapeDisplayName } from "@/lib/composition/shapes";
 import {
   addAudioClip,
   addImageClip,
@@ -69,6 +71,7 @@ import type {
   AudioClip,
   CompositionAspectRatio,
   CompositionClip,
+  CompositionTrack,
   CompositionTransform,
   EasingId,
   FitMode,
@@ -155,12 +158,18 @@ function useCompositionEditor() {
     updateComposition,
     dispatch,
     selectedClip,
+    selectedTrackId: state.selectedTrackId,
     playheadMs: state.playheadMs,
+    rippleDeleteEnabled: state.rippleDeleteEnabled,
   };
 }
 
-function findTrackByKind(composition: ProjectComposition, kind: string) {
-  return composition.tracks.find((track) => track.kind === kind) ?? null;
+function findTrackByKind(
+  composition: ProjectComposition,
+  kind: CompositionTrack["kind"],
+  preferredTrackId: string | null = null,
+) {
+  return resolveTargetTrack(composition, kind, preferredTrackId);
 }
 
 function DirectImportButton({
@@ -480,7 +489,8 @@ function AnimationControlsSection({
 }
 
 function ClipActions({ clip }: { clip: CompositionClip }) {
-  const { composition, updateComposition, dispatch } = useCompositionEditor();
+  const { composition, updateComposition, dispatch, rippleDeleteEnabled } =
+    useCompositionEditor();
   const clipIndex =
     composition.tracks
       .find((track) => track.id === clip.trackId)
@@ -547,7 +557,9 @@ function ClipActions({ clip }: { clip: CompositionClip }) {
         size="sm"
         variant="destructive"
         onClick={() => {
-          updateComposition((next) => removeClip(next, clip.id));
+          updateComposition((next) =>
+            removeClip(next, clip.id, { ripple: rippleDeleteEnabled }),
+          );
           dispatch({ type: "CLEAR_CLIP_SELECTION" });
         }}
       >
@@ -558,7 +570,7 @@ function ClipActions({ clip }: { clip: CompositionClip }) {
 }
 
 function ImageInspector({ project }: { project: StudioProject }) {
-  const { composition, updateComposition, dispatch, selectedClip } =
+  const { composition, updateComposition, dispatch, selectedClip, selectedTrackId } =
     useCompositionEditor();
   const clip = selectedClip?.type === "image" ? (selectedClip as ImageClip) : null;
 
@@ -572,11 +584,11 @@ function ImageInspector({ project }: { project: StudioProject }) {
           size="sm"
           variant="outline"
           disabled={
-            !findTrackByKind(composition, "image") ||
+            !findTrackByKind(composition, "image", selectedTrackId) ||
             project.mediaItems.every((item) => item.kind !== "image")
           }
           onClick={() => {
-            const track = findTrackByKind(composition, "image");
+            const track = findTrackByKind(composition, "image", selectedTrackId);
             const media = project.mediaItems.find((item) => item.kind === "image");
             if (!track || !media) return;
             const outcome = addImageClip(composition, {
@@ -1008,8 +1020,14 @@ function LogoInspector({ project }: { project: StudioProject }) {
 }
 
 function TextInspector({ project }: { project: StudioProject }) {
-  const { composition, updateComposition, dispatch, selectedClip, playheadMs } =
-    useCompositionEditor();
+  const {
+    composition,
+    updateComposition,
+    dispatch,
+    selectedClip,
+    playheadMs,
+    rippleDeleteEnabled,
+  } = useCompositionEditor();
   const selectedText =
     selectedClip?.type === "text" ? (selectedClip as TextClip) : null;
   const selectedShape =
@@ -1040,7 +1058,7 @@ function TextInspector({ project }: { project: StudioProject }) {
     const outcome = addShapeClip(composition, {
       trackId: shapeTrack.id,
       shape,
-      label: `${shape === "circle" ? "Circle" : "Rectangle"} ${sameKind + 1}`,
+      label: `${shapeDisplayName(shape)} ${sameKind + 1}`,
       startMs,
       durationMs: timelineEnd > startMs ? timelineEnd - startMs : undefined,
     });
@@ -1095,7 +1113,11 @@ function TextInspector({ project }: { project: StudioProject }) {
                       aria-hidden
                       className={
                         "h-4 w-4 shrink-0 border " +
-                        (item.shape === "circle" ? "rounded-full" : "rounded-[2px]")
+                        (item.shape === "circle" || item.shape === "ellipse"
+                          ? "rounded-full"
+                          : item.shape === "rounded-rectangle"
+                            ? "rounded-md"
+                            : "rounded-[2px]")
                       }
                       style={{
                         backgroundColor: item.fill ?? "transparent",
@@ -1135,7 +1157,9 @@ function TextInspector({ project }: { project: StudioProject }) {
                   title="Delete"
                   className="rounded p-1 text-text-muted hover:text-destructive"
                   onClick={() => {
-                    updateComposition((next) => removeClip(next, item.id));
+                    updateComposition((next) =>
+                      removeClip(next, item.id, { ripple: rippleDeleteEnabled }),
+                    );
                     if (active) {
                       dispatch({ type: "CLEAR_CLIP_SELECTION" });
                     }
@@ -1152,16 +1176,33 @@ function TextInspector({ project }: { project: StudioProject }) {
 
   // Always available so another shape can be added without deselecting first.
   const addButtons = (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       <Button size="sm" onClick={addText}>
         <Plus className="h-3.5 w-3.5" aria-hidden /> Add text
       </Button>
-      <Button size="sm" variant="outline" onClick={() => addShape("rectangle")}>
-        <Plus className="h-3.5 w-3.5" aria-hidden /> Rectangle
-      </Button>
-      <Button size="sm" variant="outline" onClick={() => addShape("circle")}>
-        <Plus className="h-3.5 w-3.5" aria-hidden /> Circle
-      </Button>
+      <label className="flex min-w-[9.5rem] flex-1 items-center gap-1">
+        <span className="sr-only">Add shape</span>
+        <select
+          aria-label="Add shape"
+          className="h-8 w-full rounded-md border border-input bg-surface-2 px-2 text-xs text-foreground"
+          defaultValue=""
+          onChange={(event) => {
+            const value = event.target.value as ShapeKind | "";
+            if (!value) return;
+            addShape(value);
+            event.target.value = "";
+          }}
+        >
+          <option value="" disabled>
+            Add shape…
+          </option>
+          {SHAPE_KIND_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 
@@ -1233,16 +1274,15 @@ function TextInspector({ project }: { project: StudioProject }) {
             ))}
           </div>
         </div>
-        <InspectorField label="Color" htmlFor="text-color">
-          <input
-            id="text-color"
-            type="color"
-            value={selectedText.color}
-            onChange={(event) => update({ color: event.target.value })}
-            className="h-9 w-full cursor-pointer rounded-md border border-input bg-surface-2"
-            aria-label="Text color"
-          />
-        </InspectorField>
+        <ColorField
+          label="Text color"
+          value={selectedText.color}
+          swatches={SHAPE_COLOR_SWATCHES}
+          onChange={(color) => {
+            if (color === null) return;
+            update({ color }, `text-${selectedText.id}-color`);
+          }}
+        />
         <TransformControls
           transform={selectedText.transform}
           coalescePrefix={`text-${selectedText.id}`}
@@ -1293,15 +1333,69 @@ function TextInspector({ project }: { project: StudioProject }) {
         <SelectField
           label="Shape"
           value={selectedShape.shape}
-          options={[
-            { value: "rectangle", label: "Rectangle" },
-            { value: "circle", label: "Circle" },
-          ]}
-          onChange={(shape) => update({ shape })}
+          options={[...SHAPE_KIND_OPTIONS]}
+          onChange={(shape) => {
+            const base = shapeDisplayName(shape);
+            const numbered = selectedShape.label.match(/^(.*?)\s+(\d+)$/);
+            update({
+              shape,
+              label: numbered ? `${base} ${numbered[2]}` : base,
+            });
+          }}
         />
         <p className="rounded-md border border-dashed border-border bg-surface-2 px-2 py-1.5 text-[11px] text-text-secondary">
-          Drag the shape in the preview to move it. Drag its corner handle to resize.
+          On the preview: drag the shape to move, corner handles to resize, and the top rotate knob
+          to spin it. Type below to put text inside the shape.
         </p>
+        <InspectorField label="Inner text">
+          <Textarea
+            value={selectedShape.text}
+            onChange={(event) =>
+              update({ text: event.target.value }, `shape-${selectedShape.id}-text`)
+            }
+            aria-label="Shape inner text"
+            placeholder="Type text inside this shape"
+            rows={2}
+          />
+        </InspectorField>
+        {selectedShape.text.trim() ? (
+          <>
+            <SelectField
+              label="Inner text font"
+              value={selectedShape.fontFamily}
+              options={FONT_FAMILIES.map((family) => ({
+                value: family,
+                label: family,
+              }))}
+              onChange={(fontFamily) => update({ fontFamily })}
+            />
+            <SliderField
+              label="Inner text size"
+              value={selectedShape.fontSize}
+              min={8}
+              max={240}
+              suffix="px"
+              onChange={(fontSize) =>
+                update({ fontSize }, `shape-${selectedShape.id}-fontSize`)
+              }
+            />
+            <SelectField
+              label="Inner text weight"
+              value={selectedShape.fontWeight}
+              options={FONT_WEIGHTS}
+              onChange={(fontWeight) => update({ fontWeight })}
+            />
+            <ColorField
+              label="Inner text color"
+              value={selectedShape.textColor}
+              swatches={SHAPE_COLOR_SWATCHES}
+              onChange={(textColor) => {
+                if (textColor === null) return;
+                update({ textColor }, `shape-${selectedShape.id}-textColor`);
+              }}
+            />
+          </>
+        ) : null}
         <ColorField
           label="Fill color"
           value={selectedShape.fill}
@@ -1397,19 +1491,20 @@ function TextInspector({ project }: { project: StudioProject }) {
 }
 
 function AudioInspector({ project }: { project: StudioProject }) {
-  const { composition, updateComposition, dispatch, selectedClip } =
+  const { composition, updateComposition, dispatch, selectedClip, selectedTrackId } =
     useCompositionEditor();
   const audioMedia = project.mediaItems.filter((item) => item.kind === "audio");
   const selected =
     selectedClip?.type === "audio" ? (selectedClip as AudioClip) : null;
-  const audioTrack = findTrackByKind(composition, "audio");
-  const existingAudio = audioTrack
-    ? sortedClips(audioTrack).filter((clip): clip is AudioClip => clip.type === "audio")
-    : [];
+  const existingAudio = composition.tracks
+    .filter((track) => track.kind === "audio")
+    .flatMap((track) =>
+      sortedClips(track).filter((clip): clip is AudioClip => clip.type === "audio"),
+    );
   const [sourceId, setSourceId] = useState(audioMedia[0]?.id ?? "");
 
   const addAudioForMedia = (media: MediaReference) => {
-    const track = findTrackByKind(composition, "audio");
+    const track = findTrackByKind(composition, "audio", selectedTrackId);
     if (!track) return;
     const outcome = addAudioClip(composition, {
       mediaId: media.id,

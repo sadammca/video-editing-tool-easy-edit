@@ -15,6 +15,7 @@ import {
   BLUR_MAX_SIGMA_FRACTION,
   mainLayerZ,
   resolveTransitions,
+  trackOrderByClipId,
   visualBaseZ,
   visualClips,
   type ResolvedTransition,
@@ -361,6 +362,7 @@ export function appendVisualLayers(ctx: VisualLayerContext): string {
   const { composition, filterParts, width: w, height: h, fps } = ctx;
   const clips = visualClips(composition);
   const resolved = resolveTransitions(composition);
+  const orderByClip = trackOrderByClipId(composition);
   const incomingByClip = new Map<string, ResolvedTransition>(
     resolved.map((item) => [item.toClip.id, item]),
   );
@@ -375,7 +377,7 @@ export function appendVisualLayers(ctx: VisualLayerContext): string {
     const incomingChannels = buildClipChannels(item.toClip, { role: "main", incoming: item });
     const fromSec = item.holdStartMs / 1000;
     const untilSec = (item.startMs + item.durationMs) / 1000;
-    const holdZ = visualBaseZ(item.toClip) - 1;
+    const holdZ = visualBaseZ(item.toClip, orderByClip.get(item.toClip.id) ?? 0) - 1;
     if (untilSec > fromSec + 1 / fps) {
       const outgoing = buildClipChannels(item.fromClip, { role: "outgoing", leaving: item });
       const isVideo = item.fromClip.type === "video";
@@ -424,9 +426,10 @@ export function appendVisualLayers(ctx: VisualLayerContext): string {
   clips.forEach((clip, index) => {
     const incoming = incomingByClip.get(clip.id) ?? null;
     const channels = buildClipChannels(clip, { role: "main", incoming });
+    const z = mainLayerZ(clip, orderByClip.get(clip.id) ?? 0);
     items.push({
       kind: "layer",
-      z: mainLayerZ(clip),
+      z,
       order: (order += 1),
       spec: {
         id: `m${index}`,
@@ -440,7 +443,7 @@ export function appendVisualLayers(ctx: VisualLayerContext): string {
         lengthSec: clip.durationMs / 1000,
         windowSrcSec: 0,
         maskDurationSec: incoming ? incoming.durationMs / 1000 : 0,
-        z: mainLayerZ(clip),
+        z,
       },
     });
   });

@@ -13,7 +13,10 @@ import type {
  * export renderer. It contains references to media only — never binary media.
  */
 
-export const COMPOSITION_SCHEMA_VERSION = 1;
+export const COMPOSITION_SCHEMA_VERSION = 2;
+
+/** Maximum number of video or audio tracks a user may add (including the default). */
+export const MAX_TRACKS_PER_KIND = 8;
 
 export type CompositionAspectRatio = "16:9" | "9:16" | "1:1" | "4:5" | "4:3";
 export type CompositionResolution = "720p" | "1080p" | "1440p" | "4k";
@@ -108,7 +111,15 @@ export type LogoAlignment =
   | "bottom-center"
   | "bottom-right";
 
-export type ShapeKind = "rectangle" | "circle";
+export type ShapeKind =
+  | "rectangle"
+  | "rounded-rectangle"
+  | "circle"
+  | "ellipse"
+  | "triangle"
+  | "diamond"
+  | "line"
+  | "arrow";
 export type BackgroundType = "solid" | "image" | "video";
 export type CompositionTrackKind =
   | "video"
@@ -309,6 +320,12 @@ export interface ShapeClip extends BaseClip {
   fill: string | null;
   stroke: string;
   strokeWidth: number;
+  /** Optional label drawn centred inside the shape. Empty = no text. */
+  text: string;
+  textColor: string;
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: TextWeight;
   transform: CompositionTransform;
 }
 

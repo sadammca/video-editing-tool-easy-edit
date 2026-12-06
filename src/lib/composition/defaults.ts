@@ -18,6 +18,8 @@ import {
   type VideoClip,
 } from "@/types/composition";
 
+export { MAX_TRACKS_PER_KIND } from "@/types/composition";
+
 import { cloneMotion, createDefaultMotion } from "./motion";
 
 export const DEFAULT_IMAGE_DURATION_MS = 4_000;
@@ -146,15 +148,63 @@ export function createDefaultComposition(input: {
   };
 }
 
+/** First track of `kind` by ascending `order`, or null if none exist. */
+export function findTrackByKind(
+  composition: ProjectComposition,
+  kind: CompositionTrack["kind"],
+): CompositionTrack | null {
+  const tracks = tracksOfKind(composition, kind);
+  return tracks[0] ?? null;
+}
+
+/** All tracks of `kind`, sorted by ascending `order`. */
+export function tracksOfKind(
+  composition: ProjectComposition,
+  kind: CompositionTrack["kind"],
+): CompositionTrack[] {
+  return composition.tracks
+    .filter((track) => track.kind === kind)
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+}
+
+export function findTrackById(
+  composition: ProjectComposition,
+  trackId: string,
+): CompositionTrack | null {
+  return composition.tracks.find((track) => track.id === trackId) ?? null;
+}
+
+/**
+ * Resolve the destination track when adding media of `kind`.
+ * Prefers `preferredTrackId` when it matches; otherwise the lowest-order track.
+ */
+export function resolveTargetTrack(
+  composition: ProjectComposition,
+  kind: CompositionTrack["kind"],
+  preferredTrackId: string | null = null,
+): CompositionTrack | null {
+  if (preferredTrackId) {
+    const preferred = findTrackById(composition, preferredTrackId);
+    if (preferred && preferred.kind === kind) {
+      return preferred;
+    }
+  }
+  return findTrackByKind(composition, kind);
+}
+
+/**
+ * @deprecated Prefer `findTrackByKind` / `resolveTargetTrack`. Kept for call sites
+ * that historically mutated; no longer mutates the composition.
+ */
 export function findTrack(
   composition: ProjectComposition,
   kind: CompositionTrack["kind"],
 ): CompositionTrack {
-  const existing = composition.tracks.find((track) => track.kind === kind);
+  const existing = findTrackByKind(composition, kind);
   if (existing) {
     return existing;
   }
-  const track: CompositionTrack = {
+  return {
     id: createId(`track-${kind}`),
     name: kind.charAt(0).toUpperCase() + kind.slice(1),
     kind,
@@ -163,8 +213,6 @@ export function findTrack(
     visible: true,
     clips: [],
   };
-  composition.tracks.push(track);
-  return track;
 }
 
 export function createImageClip(

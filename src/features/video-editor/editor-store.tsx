@@ -33,6 +33,8 @@ export interface EditorState {
   selectedClipIds: string[];
   selectedMediaId: string | null;
   timelineZoom: number;
+  /** Session-only: when true, delete packs following clips on sequential tracks. */
+  rippleDeleteEnabled: boolean;
   playheadMs: number;
   durationMs: number;
   playbackSpeed: number;
@@ -54,6 +56,7 @@ export type EditorAction =
   | { type: "CLEAR_CLIP_SELECTION" }
   | { type: "SELECT_MEDIA"; mediaId: string | null }
   | { type: "SET_ZOOM"; zoom: number }
+  | { type: "SET_RIPPLE_DELETE"; enabled: boolean }
   /** Seek to `playheadMs`; `pause` also stops playback (used by scrubbing). */
   | { type: "SET_PLAYHEAD"; playheadMs: number; pause?: boolean }
   /** Step the playhead by whole frames at `fps`; always pauses playback. */
@@ -85,6 +88,7 @@ export function createEditorState(composition: ProjectComposition): EditorState 
     selectedClipIds: [],
     selectedMediaId: null,
     timelineZoom: 1,
+    rippleDeleteEnabled: true,
     playheadMs: 0,
     durationMs: timelineDurationMs(composition),
     playbackSpeed: 1,
@@ -161,6 +165,8 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       return { ...state, selectedMediaId: action.mediaId };
     case "SET_ZOOM":
       return { ...state, timelineZoom: clamp(action.zoom, MIN_ZOOM, MAX_ZOOM) };
+    case "SET_RIPPLE_DELETE":
+      return { ...state, rippleDeleteEnabled: action.enabled };
     case "SET_PLAYHEAD":
       return {
         ...state,

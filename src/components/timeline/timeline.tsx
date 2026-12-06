@@ -1,23 +1,26 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   BadgeCheck,
   Copy,
   Eye,
   EyeOff,
+  GripVertical,
   Image as ImageIcon,
   Lock,
   LockOpen,
   Minus,
   Music2,
   Plus,
+  Redo2,
   RotateCcw,
   Scissors,
   Shapes,
   Stamp,
   Trash2,
   Type,
+  Undo2,
   Video,
   type LucideIcon,
 } from "lucide-react";
@@ -25,8 +28,12 @@ import {
 import { TRANSITION_DRAG_MIME } from "@/components/editor/motion-inspector";
 import { MediaThumbnail } from "@/components/media/media-thumbnail";
 import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
 import { trimVideoEnd, trimVideoStart } from "@/features/trimming";
-import { useEditor } from "@/features/video-editor/editor-store";
+import {
+  editorConstants,
+  useEditor,
+} from "@/features/video-editor/editor-store";
 import { hasMotion } from "@/lib/composition/motion";
 import { applyTransitionType } from "@/lib/composition/motion-edit";
 import {
@@ -35,11 +42,19 @@ import {
   transitionLabel,
 } from "@/lib/composition/transitions";
 import {
+  MAX_TRACKS_PER_KIND,
+  tracksOfKind,
+} from "@/lib/composition/defaults";
+import {
+  ADDABLE_TRACK_KINDS,
+  addTrack,
   duplicateClip,
   moveClip,
   removeClip,
   removeClips,
+  removeTrack,
   reorderClip,
+  reorderTracks,
   resizeClip,
   splitClip,
 } from "@/lib/composition/timeline";
@@ -50,6 +65,7 @@ import {
 } from "@/lib/timeline/constants";
 import { followPlayheadScrollLeft, playheadKeyToAction } from "@/lib/timeline/playhead";
 import { buildRulerTicks } from "@/lib/timeline/ruler-ticks";
+import { buildTrackBadgeMap } from "@/lib/timeline/track-badge";
 import { formatTimecode } from "@/lib/utilities/format";
 import { cn } from "@/lib/utils";
 import { useIsDesktopEditor } from "@/hooks/use-media-query";
@@ -100,7 +116,8 @@ interface DragState {
 }
 
 export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] }) {
-  const { state, dispatch, updateComposition } = useEditor();
+  const { state, dispatch, updateComposition, canUndo, canRedo, undo, redo } =
+    useEditor();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const isDesktop = useIsDesktopEditor();
@@ -109,6 +126,11 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
     () => new Map(mediaItems.map((item) => [item.id, item])),
     [mediaItems],
   );
+  const trackBadges = useMemo(
+    () => buildTrackBadgeMap(state.composition),
+    [state.composition],
+  );
+  const deleteOptions = { ripple: state.rippleDeleteEnabled };
   const pixelsPerSecond = Math.max(
     MIN_PIXELS_PER_SECOND,
     Math.min(MAX_PIXELS_PER_SECOND, BASE_PIXELS_PER_SECOND * state.timelineZoom),
@@ -117,12 +139,25 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
   const contentWidth = Math.max(durationSeconds * pixelsPerSecond + 240, 720);
   const playheadLeft = (state.playheadMs / 1000) * pixelsPerSecond;
   const composition = state.composition;
-  // Show the video track first, then images, so a video clip is never hidden
-  // below the fold of the short timeline panel.
-  const displayTracks = useMemo(() => {
-    const rank = (kind: CompositionTrack["kind"]) => (kind === "video" ? 0 : kind === "image" ? 1 : 2);
-    return [...composition.tracks].sort((a, b) => rank(a.kind) - rank(b.kind));
-  }, [composition.tracks]);
+  // Higher `order` paints above in preview/export — show those rows first (top).
+  const displayTracks = useMemo(
+    () =>
+      [...composition.tracks].sort(
+        (a, b) => b.order - a.order || a.id.localeCompare(b.id),
+      ),
+    [composition.tracks],
+  );
+
+  const canAddVideo =
+    tracksOfKind(composition, "video").length < MAX_TRACKS_PER_KIND;
+  const canAddAudio =
+    tracksOfKind(composition, "audio").length < MAX_TRACKS_PER_KIND;
+  const selectedTrack = composition.tracks.find((track) => track.id === state.selectedTrackId) ?? null;
+  const canRemoveSelectedTrack =
+    selectedTrack != null &&
+    (ADDABLE_TRACK_KINDS as readonly string[]).includes(selectedTrack.kind) &&
+    selectedTrack.clips.length === 0 &&
+    tracksOfKind(composition, selectedTrack.kind).length > 1;
 
   const fps = state.composition.settings.frameRate;
   const { dragging: scrubbing, bind: scrubBind, seekToClientX } = usePlayheadScrub({
@@ -244,9 +279,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
               clip.sourceOutMs + deltaMs * clip.playbackSpeed,
             );
           }
-          return resizeClip(current, clip.id, clip.durationMs + deltaMs, {
-            ripple: track.kind === "image",
-          });
+          return resizeClip(current, clip.id, clip.durationMs + deltaMs);
         }
         if (track.kind === "image" || track.kind === "video") {
           const trackState = current.tracks.find((item) => item.id === track.id);
@@ -274,6 +307,35 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
     }
   };
 
+  const beginTrackReorder = (trackId: string, event: ReactPointerEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startY = event.clientY;
+    const ordered = displayTracks.map((track) => track.id);
+    const fromIndex = ordered.indexOf(trackId);
+    if (fromIndex < 0) return;
+    let lastIndex = fromIndex;
+    const rowHeight = 40;
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const deltaRows = Math.round((moveEvent.clientY - startY) / rowHeight);
+      const nextIndex = Math.max(0, Math.min(ordered.length - 1, fromIndex + deltaRows));
+      if (nextIndex === lastIndex) return;
+      lastIndex = nextIndex;
+      const next = [...ordered];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(nextIndex, 0, moved!);
+      // displayTracks is highest-order first; invert back to ascending order ids.
+      updateComposition((current) => reorderTracks(current, [...next].reverse()));
+    };
+    const handleUp = () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+    };
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+  };
+
   const nudgeSelected = (deltaMs: number, mode: "move" | "trim-start" | "resize") => {
     if (!selected) return;
     const track = composition.tracks.find((item) => item.id === selected.trackId);
@@ -295,9 +357,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
             selected.sourceOutMs + deltaMs * selected.playbackSpeed,
           );
         }
-        return resizeClip(current, selected.id, selected.durationMs + deltaMs, {
-          ripple: track.kind === "image",
-        });
+        return resizeClip(current, selected.id, selected.durationMs + deltaMs);
       }
       return moveClip(current, selected.id, selected.startMs + deltaMs);
     });
@@ -369,7 +429,32 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
             !isDesktop && "justify-between border-t border-border/60 pt-1",
           )}
         >
-          <div className="flex items-center gap-0.5 sm:gap-1">
+          <div className="flex min-w-0 flex-1 items-center gap-0.5 sm:gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-8 px-2", isDesktop && "touch-target h-7")}
+              disabled={!canUndo}
+              onClick={undo}
+              aria-label="Undo"
+              title="Undo (Ctrl/Cmd+Z)"
+            >
+              <Undo2 className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden lg:inline">Undo</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-8 px-2", isDesktop && "touch-target h-7")}
+              disabled={!canRedo}
+              onClick={redo}
+              aria-label="Redo"
+              title="Redo (Ctrl/Cmd+Shift+Z)"
+            >
+              <Redo2 className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden lg:inline">Redo</span>
+            </Button>
+            <span className="mx-0.5 hidden h-4 w-px bg-border sm:block" />
             <Button
               size="sm"
               variant="ghost"
@@ -412,9 +497,9 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                 if (selectedCount === 0) return;
                 updateComposition((current) =>
                   selectedCount > 1
-                    ? removeClips(current, state.selectedClipIds)
+                    ? removeClips(current, state.selectedClipIds, deleteOptions)
                     : selected
-                      ? removeClip(current, selected.id)
+                      ? removeClip(current, selected.id, deleteOptions)
                       : current,
                 );
                 dispatch({ type: "CLEAR_CLIP_SELECTION" });
@@ -427,31 +512,106 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                 Delete{selectedCount > 1 ? ` (${selectedCount})` : ""}
               </span>
             </Button>
+            <Button
+              size="sm"
+              variant={state.rippleDeleteEnabled ? "secondary" : "ghost"}
+              className={cn("h-8 px-2", isDesktop && "touch-target h-7")}
+              onClick={() =>
+                dispatch({
+                  type: "SET_RIPPLE_DELETE",
+                  enabled: !state.rippleDeleteEnabled,
+                })
+              }
+              aria-label="Ripple delete"
+              aria-pressed={state.rippleDeleteEnabled}
+              title={
+                state.rippleDeleteEnabled
+                  ? "Ripple delete on: following clips close the gap"
+                  : "Ripple delete off: deleting leaves a gap"
+              }
+            >
+              <span className="text-[11px] font-medium">Ripple</span>
+            </Button>
+            <span className="mx-0.5 hidden h-4 w-px bg-border sm:block" />
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-8 px-2", isDesktop && "touch-target h-7")}
+              disabled={!canAddVideo}
+              onClick={() => {
+                const outcome = addTrack(composition, "video");
+                if (!outcome.track) return;
+                updateComposition(() => outcome.composition);
+                dispatch({ type: "SELECT_TRACK", trackId: outcome.track.id });
+              }}
+              aria-label="Add video track"
+              title="Add video track"
+            >
+              <Video className="h-3.5 w-3.5" aria-hidden />
+              <Plus className="h-3 w-3" aria-hidden />
+              <span className="hidden sm:inline">Video</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-8 px-2", isDesktop && "touch-target h-7")}
+              disabled={!canAddAudio}
+              onClick={() => {
+                const outcome = addTrack(composition, "audio");
+                if (!outcome.track) return;
+                updateComposition(() => outcome.composition);
+                dispatch({ type: "SELECT_TRACK", trackId: outcome.track.id });
+              }}
+              aria-label="Add audio track"
+              title="Add audio track"
+            >
+              <Music2 className="h-3.5 w-3.5" aria-hidden />
+              <Plus className="h-3 w-3" aria-hidden />
+              <span className="hidden sm:inline">Audio</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-8 px-2", isDesktop && "touch-target h-7")}
+              disabled={!canRemoveSelectedTrack}
+              onClick={() => {
+                if (!selectedTrack || !canRemoveSelectedTrack) return;
+                const trackId = selectedTrack.id;
+                updateComposition((current) => removeTrack(current, trackId));
+                dispatch({ type: "CLEAR_CLIP_SELECTION" });
+              }}
+              aria-label="Delete empty selected track"
+              title="Delete empty selected track"
+            >
+              <Minus className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden sm:inline">Track</span>
+            </Button>
+            <span
+              className="ml-1 hidden text-[10px] text-text-muted xl:inline"
+              title="Drag the grip on a track label to reorder"
+            >
+              Drag grips to reorder
+            </span>
           </div>
           {isDesktop ? (
-            <div className="flex items-center gap-1">
-              <span className="mx-1 h-4 w-px bg-border" />
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 touch-target"
-                onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom - 0.25 })}
-                aria-label="Zoom out timeline"
-              >
-                <Minus className="h-3.5 w-3.5" aria-hidden />
-              </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="h-4 w-px bg-border" />
+              <Slider
+                className="w-24"
+                min={editorConstants.MIN_ZOOM}
+                max={editorConstants.MAX_ZOOM}
+                step={0.05}
+                value={[state.timelineZoom]}
+                onValueChange={([value]) => {
+                  if (typeof value === "number") {
+                    dispatch({ type: "SET_ZOOM", zoom: value });
+                  }
+                }}
+                aria-label="Timeline zoom"
+              />
               <span className="w-10 text-center font-mono text-[11px] text-text-muted">
                 {Math.round(state.timelineZoom * 100)}%
               </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7 touch-target"
-                onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom + 0.25 })}
-                aria-label="Zoom in timeline"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden />
-              </Button>
               <Button
                 variant="ghost"
                 size="icon"
@@ -514,35 +674,71 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
             {displayTracks.map((track) => {
               const trackSelected = state.selectedTrackId === track.id;
               const TrackIcon = TRACK_ICONS[track.kind];
+              const badge = trackBadges.get(track.id) ?? null;
               return (
                 <div
                   key={track.id}
                   className={cn(
                     "group flex h-10 items-center border-b border-border/70",
-                    trackSelected && "bg-surface-1/60",
+                    trackSelected && "bg-primary/10 ring-1 ring-inset ring-primary/40",
                   )}
+                  data-track-selected={trackSelected ? "true" : undefined}
+                  data-track-kind={track.kind}
+                  data-track-badge={badge ?? undefined}
                 >
                   <div
                     className={cn(
                       "sticky left-0 z-[var(--z-sticky)] flex h-full shrink-0 items-center border-r border-border bg-sidebar",
+                      trackSelected && "bg-primary/10",
                       isDesktop ? "justify-between gap-1 px-2" : "justify-center gap-0.5 px-1",
                     )}
                     style={{ width: labelWidthPx }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => dispatch({ type: "SELECT_TRACK", trackId: track.id })}
-                      className={cn(
-                        "flex min-w-0 items-center truncate text-left text-[11px] font-medium",
-                        isDesktop ? "gap-1.5" : "max-w-[2rem] gap-0",
-                        trackSelected ? "text-primary" : "text-text-secondary",
-                      )}
-                      aria-pressed={trackSelected}
-                      title={track.name}
-                    >
-                      <TrackIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      <span className={cn("truncate", !isDesktop && "sr-only")}>{track.name}</span>
-                    </button>
+                    <div className="flex min-w-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        className="cursor-grab rounded p-0.5 text-text-muted hover:text-foreground active:cursor-grabbing"
+                        aria-label={`Reorder ${track.name} track`}
+                        title="Drag grip to reorder track"
+                        onPointerDown={(event) => beginTrackReorder(track.id, event)}
+                      >
+                        <GripVertical className="h-3.5 w-3.5" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => dispatch({ type: "SELECT_TRACK", trackId: track.id })}
+                        className={cn(
+                          "flex min-w-0 items-center truncate text-left text-[11px] font-medium",
+                          isDesktop ? "gap-1.5" : "max-w-[2.25rem] gap-0.5",
+                          trackSelected ? "text-primary" : "text-text-secondary",
+                        )}
+                        aria-pressed={trackSelected}
+                        title={
+                          badge
+                            ? `${badge} · ${track.name} — selected track receives matching media`
+                            : track.name
+                        }
+                      >
+                        {badge ? (
+                          <span
+                            className={cn(
+                              "shrink-0 rounded px-1 py-px font-mono text-[10px] font-semibold",
+                              track.kind === "audio"
+                                ? "bg-success/20 text-success"
+                                : track.kind === "image"
+                                  ? "bg-primary/20 text-primary"
+                                  : "bg-warning/20 text-warning",
+                            )}
+                            aria-hidden
+                          >
+                            {badge}
+                          </span>
+                        ) : (
+                          <TrackIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        )}
+                        <span className={cn("truncate", !isDesktop && "sr-only")}>{track.name}</span>
+                      </button>
+                    </div>
                     <div className={cn("flex items-center", isDesktop ? "gap-0.5" : "gap-0")}>
                       <button
                         type="button"
@@ -736,7 +932,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                               onPointerDown={(event) =>
                                 beginClipDrag(event, clip, track, "trim-start")
                               }
-                              className="absolute left-0 top-0 z-[1] h-full w-3 touch-target cursor-ew-resize rounded-l bg-primary/40"
+                              className="absolute left-0 top-0 z-[1] h-full w-2.5 cursor-ew-resize rounded-l bg-primary/40"
                             />
                           ) : null}
                           {!disabled && selectedClip ? (
@@ -750,7 +946,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                               onPointerDown={(event) =>
                                 beginClipDrag(event, clip, track, "resize")
                               }
-                              className="absolute right-0 top-0 z-[1] h-full w-3 touch-target cursor-ew-resize rounded-r bg-primary/40"
+                              className="absolute right-0 top-0 z-[1] h-full w-2.5 cursor-ew-resize rounded-r bg-primary/40"
                             />
                           ) : null}
                           {selectedClip &&

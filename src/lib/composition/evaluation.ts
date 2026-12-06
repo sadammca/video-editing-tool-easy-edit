@@ -33,6 +33,7 @@ import {
   BLUR_LEVELS,
   resolveTransitions,
   mainLayerZ,
+  trackOrderByClipId,
   visualBaseZ,
   transitionProgressExpr,
   visualClips,
@@ -189,6 +190,7 @@ export function evaluateVisualLayers(
 } {
   const clips = visualClips(composition);
   const resolved = resolveTransitions(composition);
+  const orderByClip = trackOrderByClipId(composition);
   const frameMs = 1000 / composition.settings.frameRate;
   const layers: EvaluatedVisualLayer[] = [];
   const backdrops: EvaluatedBackdrop[] = [];
@@ -201,7 +203,8 @@ export function evaluateVisualLayers(
     const channels = getClipChannels(item.toClip, { role: "main", incoming: item });
     const outgoing = getClipChannels(item.fromClip, { role: "outgoing", leaving: item });
     const tSec = (timeMs - item.startMs) / 1000;
-    const z = visualBaseZ(item.toClip) - 1;
+    const toOrder = orderByClip.get(item.toClip.id) ?? 0;
+    const z = visualBaseZ(item.toClip, toOrder) - 1;
     layers.push(
       toLayer(item.fromClip, outgoing, {
         role: "outgoing",
@@ -241,7 +244,7 @@ export function evaluateVisualLayers(
         localTimeMs,
         sourceTimeMs: clip.type === "video" ? timelineToSourceMs(clip, timeMs) : 0,
         audioGain,
-        z: mainLayerZ(clip),
+        z: mainLayerZ(clip, orderByClip.get(clip.id) ?? 0),
       }),
     );
     if (incoming && !transition) {
@@ -365,17 +368,30 @@ export function evaluateComposition(
   };
 }
 
+/** All video clips across every video track, ordered by track.order then startMs. */
 export function videoClips(composition: ProjectComposition): VideoClip[] {
-  const track = composition.tracks.find((item) => item.kind === "video");
-  if (!track) {
-    return [];
+  const tracks = [...composition.tracks]
+    .filter((track) => track.kind === "video")
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  const result: VideoClip[] = [];
+  for (const track of tracks) {
+    for (const clip of sortedClips(track)) {
+      if (clip.type === "video") result.push(clip);
+    }
   }
-  return sortedClips(track).filter((clip): clip is VideoClip => clip.type === "video");
+  return result;
 }
+
+/** All image clips across every image track, ordered by track.order then startMs. */
 export function imageClips(composition: ProjectComposition): ImageClip[] {
-  const track = composition.tracks.find((item) => item.kind === "image");
-  if (!track) {
-    return [];
+  const tracks = [...composition.tracks]
+    .filter((track) => track.kind === "image")
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+  const result: ImageClip[] = [];
+  for (const track of tracks) {
+    for (const clip of sortedClips(track)) {
+      if (clip.type === "image") result.push(clip);
+    }
   }
-  return sortedClips(track).filter((clip): clip is ImageClip => clip.type === "image");
+  return result;
 }

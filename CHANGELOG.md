@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented here.
 
+## [0.2.0] — Multi-track timeline (Phase 11)
+
+Status: pre-release. Browser evaluation path remains the primary supported runtime.
+
+### Added
+
+- Multiple video and audio tracks (up to 8 of each), with add/remove in the timeline chrome.
+- Drag-to-reorder tracks via track-header grip; higher `track.order` paints above in preview and export.
+- Composition schema v2 migration; `addTrack` / `removeTrack` / `reorderTracks` / `resolveTargetTrack` APIs.
+- Same-track ripple pack on delete for audio and text (in addition to image/video).
+- Docs: `docs/phases/PHASE-11.md`, timeline user-guide multi-track section.
+
+### Changed
+
+- Transitions are per-track (adjacent clips on the same track only).
+- `videoClips` / `imageClips` collect clips from every matching track.
+- Media library / inspectors prefer the selected matching track when adding clips.
+
 ## [0.1.0] — Sale readiness (desktop verify + PATH FFmpeg policy)
 
 Status: pre-release. Suitable for **source/asset sale and browser evaluation**. Not a warranted paid desktop SKU while `[COPYRIGHT_HOLDER]` remains unset (see `docs/SALE-READINESS.md`).

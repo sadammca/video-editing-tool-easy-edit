@@ -12,6 +12,7 @@ import type {
   WatermarkClip,
 } from "@/types/composition";
 import type { WatermarkKind } from "@/types/watermark";
+import { shapeDisplayName } from "./shapes";
 import { computeVideoTimelineDurationMs, timelineToSourceMs } from "./time";
 import { cloneMotion, splitMotion } from "./motion";
 import { findPreviousVisualClip, maxTransitionDurationMs, type VisualClip } from "./transitions";
@@ -23,11 +24,121 @@ import {
   DEFAULT_TRANSFORM,
   DEFAULT_TRANSITION,
   MAX_CLIP_DURATION_MS,
+  MAX_TRACKS_PER_KIND,
   MIN_CLIP_DURATION_MS,
   createImageClip,
   createVideoClipEffects,
   endOfClip,
+  tracksOfKind,
 } from "./defaults";
+
+/** Kinds that support user-created extra tracks in v0.2. */
+export const ADDABLE_TRACK_KINDS: readonly CompositionTrack["kind"][] = ["video", "audio"];
+
+function canAddTrackKind(kind: CompositionTrack["kind"]): boolean {
+  return (ADDABLE_TRACK_KINDS as readonly string[]).includes(kind);
+}
+
+function nextTrackName(composition: ProjectComposition, kind: CompositionTrack["kind"]): string {
+  const count = tracksOfKind(composition, kind).length + 1;
+  const label = kind.charAt(0).toUpperCase() + kind.slice(1);
+  return count <= 1 ? label : `${label} ${count}`;
+}
+
+/** Rewrite `order` to 0..n-1 preserving relative ranking (stable by id on ties). */
+export function normalizeTrackOrders(tracks: CompositionTrack[]): CompositionTrack[] {
+  const ranked = [...tracks].sort(
+    (a, b) => a.order - b.order || a.id.localeCompare(b.id),
+  );
+  const orderById = new Map(ranked.map((track, index) => [track.id, index]));
+  return tracks.map((track) => ({
+    ...track,
+    order: orderById.get(track.id) ?? track.order,
+  }));
+}
+
+/**
+ * Add an empty video or audio track. Caps at {@link MAX_TRACKS_PER_KIND}.
+ * Returns the unchanged composition when the kind is not addable or the cap is hit.
+ */
+export function addTrack(
+  composition: ProjectComposition,
+  kind: CompositionTrack["kind"],
+): { composition: ProjectComposition; track: CompositionTrack | null } {
+  if (!canAddTrackKind(kind)) {
+    return { composition, track: null };
+  }
+  if (tracksOfKind(composition, kind).length >= MAX_TRACKS_PER_KIND) {
+    return { composition, track: null };
+  }
+  const maxOrder = composition.tracks.reduce((max, track) => Math.max(max, track.order), -1);
+  const track: CompositionTrack = {
+    id: createId(`track-${kind}`),
+    name: nextTrackName(composition, kind),
+    kind,
+    order: maxOrder + 1,
+    locked: false,
+    visible: true,
+    clips: [],
+  };
+  return {
+    composition: normalizeComposition({
+      ...composition,
+      tracks: normalizeTrackOrders([...composition.tracks, track]),
+    }),
+    track,
+  };
+}
+
+/**
+ * Remove an empty addable track. Blocks removing the last track of a required kind
+ * or any track that still has clips.
+ */
+export function removeTrack(
+  composition: ProjectComposition,
+  trackId: string,
+): ProjectComposition {
+  const track = composition.tracks.find((item) => item.id === trackId);
+  if (!track) {
+    return composition;
+  }
+  if (!canAddTrackKind(track.kind)) {
+    return composition;
+  }
+  if (track.clips.length > 0) {
+    return composition;
+  }
+  if (tracksOfKind(composition, track.kind).length <= 1) {
+    return composition;
+  }
+  return normalizeComposition({
+    ...composition,
+    tracks: normalizeTrackOrders(composition.tracks.filter((item) => item.id !== trackId)),
+  });
+}
+
+/** Reorder tracks to match `orderedIds` (must contain every track id exactly once). */
+export function reorderTracks(
+  composition: ProjectComposition,
+  orderedIds: string[],
+): ProjectComposition {
+  if (orderedIds.length !== composition.tracks.length) {
+    return composition;
+  }
+  const byId = new Map(composition.tracks.map((track) => [track.id, track]));
+  if (orderedIds.some((id) => !byId.has(id))) {
+    return composition;
+  }
+  const unique = new Set(orderedIds);
+  if (unique.size !== orderedIds.length) {
+    return composition;
+  }
+  const tracks = orderedIds.map((id, index) => ({
+    ...byId.get(id)!,
+    order: index,
+  }));
+  return normalizeComposition({ ...composition, tracks });
+}
 
 const EPSILON_MS = 1;
 
@@ -207,17 +318,14 @@ export function normalizeComposition(
 
 /**
  * Keep every transition no longer than what the clips on both sides of the cut allow.
- * Transitions are stored on the incoming clip, so this looks across tracks.
+ * Adjacency is per-track (v0.2 multi-track): only clips on the same track can transition.
  */
 function clampTransitions(tracks: CompositionTrack[]): CompositionTrack[] {
-  const visual: VisualClip[] = [];
-  for (const track of tracks) {
-    for (const clip of track.clips) {
-      if (clip.type === "image" || clip.type === "video") visual.push(clip);
-    }
-  }
   return tracks.map((track) => {
     if (track.kind !== "image" && track.kind !== "video") return track;
+    const visual = track.clips.filter(
+      (clip): clip is VisualClip => clip.type === "image" || clip.type === "video",
+    );
     let changed = false;
     const clips = track.clips.map((clip) => {
       if (clip.type !== "image" && clip.type !== "video") return clip;
@@ -280,10 +388,22 @@ export function updateImageClip(
   return updateClip<ImageClip>(composition, clipId, patch);
 }
 
+/** Sequential tracks pack following clips after a delete (same-track ripple). */
+function shouldRipplePackOnDelete(kind: CompositionTrack["kind"]): boolean {
+  return !trackAllowsOverlap(kind);
+}
+
+export type RemoveClipOptions = {
+  /** When true (default), sequential tracks pack following clips. */
+  ripple?: boolean;
+};
+
 export function removeClip(
   composition: ProjectComposition,
   clipId: string,
+  options: RemoveClipOptions = {},
 ): ProjectComposition {
+  const ripple = options.ripple !== false;
   const found = findClip(composition, clipId);
   if (!found) {
     return composition;
@@ -291,7 +411,7 @@ export function removeClip(
   return normalizeComposition(
     replaceTrack(composition, found.track.id, (track) => {
       const remaining = track.clips.filter((clip) => clip.id !== clipId);
-      if (track.kind === "image" || track.kind === "video") {
+      if (ripple && shouldRipplePackOnDelete(track.kind)) {
         return packSequentialTrack({ ...track, clips: remaining });
       }
       return { ...track, clips: remaining };
@@ -302,7 +422,9 @@ export function removeClip(
 export function removeClips(
   composition: ProjectComposition,
   clipIds: string[],
+  options: RemoveClipOptions = {},
 ): ProjectComposition {
+  const ripple = options.ripple !== false;
   const idSet = new Set(clipIds);
   if (idSet.size === 0) {
     return composition;
@@ -314,7 +436,7 @@ export function removeClips(
       if (remaining.length === track.clips.length) {
         return track;
       }
-      return track.kind === "image" || track.kind === "video"
+      return ripple && shouldRipplePackOnDelete(track.kind)
         ? packSequentialTrack({ ...track, clips: remaining })
         : { ...track, clips: remaining };
     }),
@@ -534,7 +656,7 @@ export function addShapeClip(
     id: createId("clip-shape"),
     trackId: track.id,
     type: "shape",
-    label: input.label ?? (input.shape === "circle" ? "Circle" : "Rectangle"),
+    label: input.label ?? shapeDisplayName(input.shape),
     shape: input.shape,
     startMs: input.startMs ?? defaultStartForTrack(track),
     durationMs: boundedDuration(input.durationMs ?? DEFAULT_IMAGE_DURATION_MS),
@@ -543,6 +665,11 @@ export function addShapeClip(
     fill: "#ffffff",
     stroke: "#ffffff",
     strokeWidth: 0,
+    text: "",
+    textColor: "#111827",
+    fontFamily: "Inter",
+    fontSize: 36,
+    fontWeight: "600",
     transform: {
       ...DEFAULT_TRANSFORM,
       fit: "contain",
@@ -921,46 +1048,47 @@ export function findVideoClipAt(
   composition: ProjectComposition,
   timeMs: number,
 ): { clip: VideoClip; previous: VideoClip | null } | null {
-  const track = composition.tracks.find((item) => item.kind === "video");
-  if (!track || !track.visible) {
-    return null;
+  // Prefer the highest-order visible video track that has a clip at this time.
+  const tracks = [...tracksOfKind(composition, "video")]
+    .filter((track) => track.visible)
+    .sort((a, b) => b.order - a.order);
+  for (const track of tracks) {
+    const videos = sortedClips(track).filter(
+      (clip): clip is VideoClip => clip.type === "video" && clip.visible,
+    );
+    const index = videos.findIndex(
+      (clip) => timeMs >= clip.startMs && timeMs < endOfClip(clip),
+    );
+    if (index < 0) continue;
+    return {
+      clip: videos[index]!,
+      previous: index > 0 ? videos[index - 1]! : null,
+    };
   }
-  const videos = sortedClips(track).filter(
-    (clip): clip is VideoClip => clip.type === "video" && clip.visible,
-  );
-  const index = videos.findIndex(
-    (clip) => timeMs >= clip.startMs && timeMs < endOfClip(clip),
-  );
-  if (index < 0) {
-    return null;
-  }
-  return {
-    clip: videos[index]!,
-    previous: index > 0 ? videos[index - 1]! : null,
-  };
+  return null;
 }
 
 export function findImageClipAt(
   composition: ProjectComposition,
   timeMs: number,
 ): { clip: ImageClip; previous: ImageClip | null } | null {
-  const track = composition.tracks.find((item) => item.kind === "image");
-  if (!track) {
-    return null;
+  const tracks = [...tracksOfKind(composition, "image")]
+    .filter((track) => track.visible)
+    .sort((a, b) => b.order - a.order);
+  for (const track of tracks) {
+    const images = sortedClips(track).filter(
+      (clip): clip is ImageClip => clip.type === "image",
+    );
+    const index = images.findIndex(
+      (clip) => timeMs >= clip.startMs && timeMs < endOfClip(clip),
+    );
+    if (index < 0) continue;
+    return {
+      clip: images[index]!,
+      previous: index > 0 ? images[index - 1]! : null,
+    };
   }
-  const images = sortedClips(track).filter(
-    (clip): clip is ImageClip => clip.type === "image",
-  );
-  const index = images.findIndex(
-    (clip) => timeMs >= clip.startMs && timeMs < endOfClip(clip),
-  );
-  if (index < 0) {
-    return null;
-  }
-  return {
-    clip: images[index]!,
-    previous: index > 0 ? images[index - 1]! : null,
-  };
+  return null;
 }
 
 export function ensureDefaultTracks(composition: ProjectComposition): ProjectComposition {
@@ -975,23 +1103,27 @@ export function ensureDefaultTracks(composition: ProjectComposition): ProjectCom
   ];
   const existing = new Set(composition.tracks.map((track) => track.kind));
   const missing = required.filter((kind) => !existing.has(kind));
-  if (missing.length === 0) {
-    return composition;
-  }
+  const withMissing =
+    missing.length === 0
+      ? composition
+      : {
+          ...composition,
+          tracks: [
+            ...composition.tracks,
+            ...missing.map((kind, index) => ({
+              id: `track-${kind}`,
+              name: kind.charAt(0).toUpperCase() + kind.slice(1),
+              kind,
+              order: composition.tracks.length + index,
+              locked: false,
+              visible: true,
+              clips: [] as CompositionClip[],
+            })),
+          ],
+        };
   return {
-    ...composition,
-    tracks: [
-      ...composition.tracks,
-      ...missing.map((kind, index) => ({
-        id: `track-${kind}`,
-        name: kind.charAt(0).toUpperCase() + kind.slice(1),
-        kind,
-        order: composition.tracks.length + index,
-        locked: false,
-        visible: true,
-        clips: [],
-      })),
-    ],
+    ...withMissing,
+    tracks: normalizeTrackOrders(withMissing.tracks),
   };
 }
 

@@ -1,5 +1,10 @@
 import { RESOLUTION_OPTIONS } from "@/features/projects/options";
 import { imageClips, videoClips } from "@/lib/composition/evaluation";
+import {
+  shapeExportHeightRatio,
+  shapeFillAlphaExpr,
+  shapeUsesDrawbox,
+} from "@/lib/composition/shapes";
 import { endOfClip, sortedClips, timelineDurationMs } from "@/lib/composition/timeline";
 import { validateComposition } from "@/lib/composition/validation";
 import { computeWatermarkBox } from "@/lib/composition/watermark";
@@ -448,10 +453,7 @@ export function buildRenderPlan(params: {
   shapeTracks.flatMap((t) => sortedClips(t)).forEach((raw, idx) => {
     const clip = raw as ShapeClip;
     const sw = Math.max(4, Math.round((width * clip.transform.scale) / 100));
-    const sh =
-      clip.shape === "circle"
-        ? sw
-        : Math.max(4, Math.round(sw * 0.62));
+    const sh = Math.max(4, Math.round(sw * shapeExportHeightRatio(clip.shape)));
     const x = Math.round(width / 2 + (width * clip.transform.x) / 100 - sw / 2);
     const y = Math.round(height / 2 + (height * clip.transform.y) / 100 - sh / 2);
     const alpha = (clip.transform.opacity / 100).toFixed(2);
@@ -463,53 +465,111 @@ export function buildRenderPlan(params: {
         ? Math.max(1, Math.round((clip.strokeWidth * height) / 1080))
         : 0;
 
-    if (clip.shape === "circle") {
-      const radius = sw / 2;
-      const alpha255 = Math.round((clip.transform.opacity / 100) * 255);
-      const dist = `hypot(X+0.5-${radius},Y+0.5-${radius})`;
-      // geq evaluates its expression for every pixel of every frame, which is very
-      // slow in single-threaded ffmpeg.wasm. The circle never changes, so it is
-      // generated at 1 frame/second and `fps` repeats those frames up to the output
-      // rate (~fps times less per-pixel work).
-      const circleSource = (color: string, alphaExpr: string) =>
-        `color=c=black:s=${sw}x${sw}:r=1:d=${durationSec},format=rgba,geq=r=${hexChannel(color, 1)}:g=${hexChannel(color, 3)}:b=${hexChannel(color, 5)}:a='${alphaExpr}',fps=${fps}`;
-      const layers: { color: string; alphaExpr: string }[] = [];
-      if (fill) {
-        layers.push({
-          color: fill,
-          alphaExpr: `${alpha255}*clip(${radius}-${dist}+0.5,0,1)`,
-        });
-      }
-      if (strokePx > 0) {
-        const inner = Math.max(0, radius - strokePx);
-        layers.push({
-          color: stroke,
-          alphaExpr: `${alpha255}*clip(${radius}-${dist}+0.5,0,1)*clip(${dist}-${inner}+0.5,0,1)`,
-        });
-      }
-      layers.forEach((layer, layerIdx) => {
-        const sourceLabel = `shape_src_${idx}_${layerIdx}`;
-        const nextLabel = `v_shape_${idx}_${layerIdx}`;
-        filterParts.push(`${circleSource(layer.color, layer.alphaExpr)}[${sourceLabel}]`);
+    if (shapeUsesDrawbox(clip.shape)) {
+      const boxH = clip.shape === "line" ? Math.max(4, Math.round(sw * 0.12)) : sh;
+      const boxY =
+        clip.shape === "line"
+          ? Math.round(height / 2 + (height * clip.transform.y) / 100 - boxH / 2)
+          : y;
+      const lineColor = fill ?? stroke;
+      if (clip.shape === "line") {
+        const nextLabel = `v_shape_${idx}_line`;
         filterParts.push(
-          `[${currentVideo}][${sourceLabel}]overlay=${x}:${y}:eof_action=pass:enable='${enable}'[${nextLabel}]`,
+          `[${currentVideo}]drawbox=x=${x}:y=${boxY}:w=${sw}:h=${boxH}:color=${lineColor}@${alpha}:t=fill:enable='${enable}'[${nextLabel}]`,
         );
         currentVideo = nextLabel;
-      });
-      return;
+      } else {
+        if (fill) {
+          const nextLabel = `v_shape_${idx}_fill`;
+          filterParts.push(
+            `[${currentVideo}]drawbox=x=${x}:y=${y}:w=${sw}:h=${sh}:color=${fill}@${alpha}:t=fill:enable='${enable}'[${nextLabel}]`,
+          );
+          currentVideo = nextLabel;
+        }
+        if (strokePx > 0) {
+          const nextLabel = `v_shape_${idx}_stroke`;
+          filterParts.push(
+            `[${currentVideo}]drawbox=x=${x}:y=${y}:w=${sw}:h=${sh}:color=${stroke}@${alpha}:t=${Math.min(strokePx, Math.floor(Math.min(sw, sh) / 2))}:enable='${enable}'[${nextLabel}]`,
+          );
+          currentVideo = nextLabel;
+        }
+      }
+    } else {
+      // geq is expensive per frame; bake the plate at 1 fps and repeat.
+      const alpha255 = Math.round((clip.transform.opacity / 100) * 255);
+      const geqSource = (plateW: number, plateH: number, color: string, aExpr: string) =>
+        `color=c=black:s=${plateW}x${plateH}:r=1:d=${durationSec},format=rgba,geq=r=${hexChannel(color, 1)}:g=${hexChannel(color, 3)}:b=${hexChannel(color, 5)}:a='${alpha255}*${aExpr}',fps=${fps}`;
+      const overlayPlate = (
+        plateW: number,
+        plateH: number,
+        ox: number,
+        oy: number,
+        color: string,
+        aExpr: string,
+        layerIdx: number,
+      ) => {
+        const sourceLabel = `shape_src_${idx}_${layerIdx}`;
+        const nextLabel = `v_shape_${idx}_${layerIdx}`;
+        filterParts.push(`${geqSource(plateW, plateH, color, aExpr)}[${sourceLabel}]`);
+        filterParts.push(
+          `[${currentVideo}][${sourceLabel}]overlay=${ox}:${oy}:eof_action=pass:enable='${enable}'[${nextLabel}]`,
+        );
+        currentVideo = nextLabel;
+      };
+
+      let layerIdx = 0;
+      // Preserve true ring outlines for circles with no fill.
+      if (clip.shape === "circle" && strokePx > 0 && !fill) {
+        const radius = sw / 2;
+        const inner = Math.max(0, radius - strokePx);
+        const dist = `hypot(X+0.5-${radius},Y+0.5-${radius})`;
+        overlayPlate(
+          sw,
+          sh,
+          x,
+          y,
+          stroke,
+          `clip(${radius}-${dist}+0.5,0,1)*clip(${dist}-${inner}+0.5,0,1)`,
+          layerIdx,
+        );
+        layerIdx += 1;
+      } else {
+        // Stroke as a full plate, then fill inset on top (keeps a visible border).
+        if (strokePx > 0) {
+          overlayPlate(sw, sh, x, y, stroke, shapeFillAlphaExpr(clip.shape, sw, sh), layerIdx);
+          layerIdx += 1;
+        }
+        if (fill) {
+          if (strokePx > 0) {
+            const inset = strokePx;
+            const innerW = Math.max(4, sw - inset * 2);
+            const innerH = Math.max(4, sh - inset * 2);
+            overlayPlate(
+              innerW,
+              innerH,
+              x + inset,
+              y + inset,
+              fill,
+              shapeFillAlphaExpr(clip.shape, innerW, innerH),
+              layerIdx,
+            );
+          } else {
+            overlayPlate(sw, sh, x, y, fill, shapeFillAlphaExpr(clip.shape, sw, sh), layerIdx);
+          }
+        }
+      }
     }
 
-    if (fill) {
-      const nextLabel = `v_shape_${idx}_fill`;
+    const innerText = clip.text.trim();
+    if (innerText) {
+      const scaledSize = Math.max(10, Math.round((clip.fontSize * height) / 1080));
+      const textColor = safeHexColor(clip.textColor, "#111827");
+      const nextLabel = `v_shape_${idx}_text`;
+      // Centre the label on the shape box so preview and export stay aligned.
+      const textX = `${x + Math.round(sw / 2)}-text_w/2`;
+      const textY = `${y + Math.round(sh / 2)}-text_h/2`;
       filterParts.push(
-        `[${currentVideo}]drawbox=x=${x}:y=${y}:w=${sw}:h=${sh}:color=${fill}@${alpha}:t=fill:enable='${enable}'[${nextLabel}]`,
-      );
-      currentVideo = nextLabel;
-    }
-    if (strokePx > 0) {
-      const nextLabel = `v_shape_${idx}_stroke`;
-      filterParts.push(
-        `[${currentVideo}]drawbox=x=${x}:y=${y}:w=${sw}:h=${sh}:color=${stroke}@${alpha}:t=${Math.min(strokePx, Math.floor(Math.min(sw, sh) / 2))}:enable='${enable}'[${nextLabel}]`,
+        `[${currentVideo}]drawtext=text='${escapeDrawtext(innerText)}'${fontFileOption(fontFile)}${DRAWTEXT_LITERAL}:fontsize=${scaledSize}:fontcolor=${textColor}@${alpha}:x='${textX}':y='${textY}':enable='${enable}'[${nextLabel}]`,
       );
       currentVideo = nextLabel;
     }

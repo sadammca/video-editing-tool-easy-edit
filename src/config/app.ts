@@ -7,7 +7,7 @@ export const APP_CONFIG = {
   name: "Easy Editing",
   shortName: "VideoStudio",
   description: "Local-first video editing workspace",
-  version: "0.1.0",
+  version: "0.2.0",
   /**
    * Folder created inside browser-managed storage for the fallback workspace.
    * Native workspaces use the selected directory directly.

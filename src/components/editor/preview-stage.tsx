@@ -10,6 +10,7 @@ import {
   Maximize,
   Pause,
   Play,
+  RotateCw,
   Scissors,
   SkipBack,
   SkipForward,
@@ -29,6 +30,10 @@ import {
   visualClips,
 } from "@/lib/composition/transitions";
 import {
+  shapeAspectRatio,
+  shapeSvgStrokeWidth,
+} from "@/lib/composition/shapes";
+import {
   updateClip,
 } from "@/lib/composition/timeline";
 import { fitSizeInContainer, zoomedPreviewSize } from "@/lib/preview/fit-size";
@@ -40,6 +45,7 @@ import type {
   EvaluatedFrame,
   EvaluatedLogoLayer,
   EvaluatedShapeLayer,
+  EvaluatedTextLayer,
   EvaluatedVisualLayer,
   EvaluatedWatermarkLayer,
   FitMode,
@@ -47,6 +53,8 @@ import type {
   LogoClip,
   ProjectComposition,
   ShapeClip,
+  ShapeKind,
+  TextClip,
   VideoClip,
   WatermarkClip,
 } from "@/types/composition";
@@ -498,6 +506,60 @@ function clampNumber(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+/** Keep rotation in the inspector range (−180…180). */
+function normalizeRotationDeg(degrees: number): number {
+  const wrapped = ((((degrees + 180) % 360) + 360) % 360) - 180;
+  return Number(wrapped.toFixed(1));
+}
+
+const OVERLAY_RESIZE_CORNERS = [
+  { key: "nw", className: "-left-2 -top-2 cursor-nwse-resize" },
+  { key: "ne", className: "-right-2 -top-2 cursor-nesw-resize" },
+  { key: "sw", className: "-left-2 -bottom-2 cursor-nesw-resize" },
+  { key: "se", className: "-right-2 -bottom-2 cursor-nwse-resize" },
+] as const;
+
+function OverlayTransformHandles({
+  label,
+  onResize,
+  onRotate,
+}: {
+  label: string;
+  onResize: (event: React.PointerEvent<HTMLElement>) => void;
+  onRotate: (event: React.PointerEvent<HTMLElement>) => void;
+}) {
+  return (
+    <>
+      <div
+        aria-hidden
+        className="pointer-events-none absolute left-1/2 top-0 h-4 w-px -translate-x-1/2 -translate-y-full bg-primary"
+      />
+      <button
+        type="button"
+        aria-label={`Rotate ${label}`}
+        title="Drag to rotate"
+        onPointerDown={onRotate}
+        className="absolute left-1/2 top-0 z-[1] flex h-5 w-5 -translate-x-1/2 -translate-y-[1.35rem] cursor-grab touch-none items-center justify-center rounded-full border border-primary-foreground bg-primary text-primary-foreground shadow-sm active:cursor-grabbing"
+      >
+        <RotateCw className="h-3 w-3" aria-hidden />
+      </button>
+      {OVERLAY_RESIZE_CORNERS.map((corner) => (
+        <button
+          key={corner.key}
+          type="button"
+          aria-label={`Resize ${label}`}
+          title="Drag to resize"
+          onPointerDown={onResize}
+          className={cn(
+            "absolute z-[1] h-4 w-4 touch-none rounded-sm border border-primary-foreground bg-primary shadow-sm",
+            corner.className,
+          )}
+        />
+      ))}
+    </>
+  );
+}
+
 function LogoLayer({
   layer,
   url,
@@ -547,50 +609,55 @@ function LogoLayer({
     // Current centre, regardless of preset or custom mode, as an offset from the canvas centre.
     const centerX = ((rect.left + rect.width / 2 - canvasRect.left) / canvasWidth) * 100 - 50;
     const centerY = ((rect.top + rect.height / 2 - canvasRect.top) / canvasHeight) * 100 - 50;
+    const startClientX = event.clientX;
+    const startClientY = event.clientY;
+    const limitX = Math.max(0, 50 - (rect.width / canvasWidth) * 50);
+    const limitY = Math.max(0, 50 - (rect.height / canvasHeight) * 50);
+    const startTransform = clip.transform;
     dragRef.current = {
       pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
+      startClientX,
+      startClientY,
       startX: centerX,
       startY: centerY,
-      limitX: Math.max(0, 50 - (rect.width / canvasWidth) * 50),
-      limitY: Math.max(0, 50 - (rect.height / canvasHeight) * 50),
+      limitX,
+      limitY,
       canvasWidth,
       canvasHeight,
     };
-    element.setPointerCapture(event.pointerId);
     setDragging(true);
-  };
 
-  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) {
-      return;
-    }
-    const dx = ((event.clientX - drag.startClientX) / drag.canvasWidth) * 100;
-    const dy = ((event.clientY - drag.startClientY) / drag.canvasHeight) * 100;
-    const x = Number(clampNumber(drag.startX + dx, -drag.limitX, drag.limitX).toFixed(2));
-    const y = Number(clampNumber(drag.startY + dy, -drag.limitY, drag.limitY).toFixed(2));
-    updateComposition(
-      (current) =>
-        updateClip<LogoClip>(current, clip.id, {
-          positionMode: "custom",
-          transform: { ...clip.transform, x, y },
-        }),
-      `logo-${clip.id}-drag`,
-    );
-  };
-
-  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) {
-      return;
-    }
-    dragRef.current = null;
-    setDragging(false);
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
+    // Window listeners survive the select() re-render that would drop element capture.
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== event.pointerId) {
+        return;
+      }
+      const dx = ((moveEvent.clientX - startClientX) / canvasWidth) * 100;
+      const dy = ((moveEvent.clientY - startClientY) / canvasHeight) * 100;
+      const x = Number(clampNumber(centerX + dx, -limitX, limitX).toFixed(2));
+      const y = Number(clampNumber(centerY + dy, -limitY, limitY).toFixed(2));
+      updateComposition(
+        (current) =>
+          updateClip<LogoClip>(current, clip.id, {
+            positionMode: "custom",
+            transform: { ...startTransform, x, y },
+          }),
+        `logo-${clip.id}-drag`,
+      );
+    };
+    const handleUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== event.pointerId) {
+        return;
+      }
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
+      dragRef.current = null;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
   };
 
   const positionStyle: React.CSSProperties =
@@ -608,9 +675,6 @@ function LogoLayer({
       aria-label={`Logo ${clip.label}`}
       data-logo-id={clip.id}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
       className={
         "absolute touch-none select-none rounded-sm outline-offset-2 " +
         (locked ? "cursor-default" : dragging ? "cursor-grabbing" : "cursor-grab") +
@@ -638,46 +702,224 @@ function LogoLayer({
   );
 }
 
-function TextLayer({ frame }: { frame: EvaluatedFrame }) {
-  return (
-    <>
-      {frame.text.map(({ clip, transform }) => {
-        const scale = transform.scale / 100;
-        return (
-          <div
-            key={clip.id}
-            className="pointer-events-none absolute w-[88%] whitespace-pre-wrap"
-            style={{
-              left: `${50 + transform.x}%`,
-              top: `${50 + transform.y}%`,
-              transform: `translate(-50%, -50%) scale(${scale}) rotate(${transform.rotation}deg) scaleX(${transform.flipX ? -1 : 1}) scaleY(${transform.flipY ? -1 : 1})`,
-              opacity: Math.max(0, Math.min(1, transform.opacity / 100)),
-              color: clip.color,
-              fontFamily: clip.fontFamily,
-              fontWeight: clip.fontWeight,
-              fontSize: `${(clip.fontSize / 1920) * 100}cqw`,
-              textAlign: clip.align,
-              lineHeight: 1.18,
-              textShadow: "0 2px 18px rgba(0,0,0,0.35)",
-              transformOrigin: "center",
-            }}
-          >
-            {clip.text}
-          </div>
-        );
-      })}
-    </>
-  );
-}
-
-interface ShapeDragState {
-  mode: "move" | "resize";
+interface TextDragState {
+  mode: "move" | "resize" | "rotate";
   pointerId: number;
   startClientX: number;
   startClientY: number;
   startX: number;
   startY: number;
   startScale: number;
+  startRotation: number;
+  centerClientX: number;
+  centerClientY: number;
+  canvasWidth: number;
+  canvasHeight: number;
+}
+
+function TextItem({ layer }: { layer: EvaluatedTextLayer }) {
+  const { clip, transform } = layer;
+  const { state, dispatch, updateComposition } = useEditor();
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<TextDragState | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const trackLocked =
+    state.composition.tracks.find((track) => track.id === clip.trackId)?.locked ?? false;
+  const locked = trackLocked || clip.locked;
+  const selected = state.selectedClipIds.includes(clip.id);
+  const scale = transform.scale / 100;
+
+  const select = () => {
+    dispatch({ type: "SELECT_CLIP", trackId: clip.trackId, clipId: clip.id });
+    dispatch({ type: "SELECT_TOOL", tool: "text" });
+  };
+
+  const beginDrag = (
+    event: React.PointerEvent<HTMLElement>,
+    mode: TextDragState["mode"],
+  ) => {
+    if (event.button !== 0) {
+      return;
+    }
+    event.stopPropagation();
+    select();
+    const wrapper = wrapperRef.current;
+    const canvas = wrapper?.parentElement;
+    if (locked || !wrapper || !canvas) {
+      return;
+    }
+    event.preventDefault();
+    const canvasRect = canvas.getBoundingClientRect();
+    const rect = wrapper.getBoundingClientRect();
+    const startClientX = event.clientX;
+    const startClientY = event.clientY;
+    const startX = clip.transform.x;
+    const startY = clip.transform.y;
+    const startScale = clip.transform.scale;
+    const startRotation = clip.transform.rotation;
+    const startTransform = clip.transform;
+    const centerClientX = rect.left + rect.width / 2;
+    const centerClientY = rect.top + rect.height / 2;
+    const canvasWidth = Math.max(1, canvasRect.width);
+    const canvasHeight = Math.max(1, canvasRect.height);
+    dragRef.current = {
+      mode,
+      pointerId: event.pointerId,
+      startClientX,
+      startClientY,
+      startX,
+      startY,
+      startScale,
+      startRotation,
+      centerClientX,
+      centerClientY,
+      canvasWidth,
+      canvasHeight,
+    };
+    setDragging(true);
+
+    // Window listeners survive the select() re-render that would drop element capture.
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== event.pointerId) {
+        return;
+      }
+      if (mode === "move") {
+        const dx = ((moveEvent.clientX - startClientX) / canvasWidth) * 100;
+        const dy = ((moveEvent.clientY - startClientY) / canvasHeight) * 100;
+        const x = Number(clampNumber(startX + dx, -50, 50).toFixed(2));
+        const y = Number(clampNumber(startY + dy, -50, 50).toFixed(2));
+        updateComposition(
+          (current) =>
+            updateClip<TextClip>(current, clip.id, {
+              transform: { ...startTransform, x, y },
+            }),
+          `text-${clip.id}-drag`,
+        );
+        return;
+      }
+      if (mode === "resize") {
+        const startDistance = Math.hypot(
+          startClientX - centerClientX,
+          startClientY - centerClientY,
+        );
+        const distance = Math.hypot(
+          moveEvent.clientX - centerClientX,
+          moveEvent.clientY - centerClientY,
+        );
+        const nextScale = Math.round(
+          clampNumber(startScale * (distance / Math.max(1, startDistance)), 2, 400),
+        );
+        updateComposition(
+          (current) =>
+            updateClip<TextClip>(current, clip.id, {
+              transform: { ...startTransform, scale: nextScale },
+            }),
+          `text-${clip.id}-resize`,
+        );
+        return;
+      }
+      const startAngle = Math.atan2(
+        startClientY - centerClientY,
+        startClientX - centerClientX,
+      );
+      const angle = Math.atan2(
+        moveEvent.clientY - centerClientY,
+        moveEvent.clientX - centerClientX,
+      );
+      const rotation = normalizeRotationDeg(
+        startRotation + ((angle - startAngle) * 180) / Math.PI,
+      );
+      updateComposition(
+        (current) =>
+          updateClip<TextClip>(current, clip.id, {
+            transform: { ...startTransform, rotation },
+          }),
+        `text-${clip.id}-rotate`,
+      );
+    };
+    const handleUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== event.pointerId) {
+        return;
+      }
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
+      dragRef.current = null;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
+  };
+
+  return (
+    <div
+      ref={wrapperRef}
+      role="group"
+      aria-label={`Text ${clip.label}`}
+      data-text-id={clip.id}
+      onPointerDown={(event) => beginDrag(event, "move")}
+      className={
+        "absolute max-w-[88%] touch-none select-none outline-offset-2 " +
+        (locked ? "cursor-default" : dragging ? "cursor-grabbing" : "cursor-grab") +
+        (selected
+          ? " outline outline-2 outline-primary"
+          : locked
+            ? ""
+            : " hover:outline hover:outline-1 hover:outline-dashed hover:outline-primary")
+      }
+      style={{
+        left: `${50 + transform.x}%`,
+        top: `${50 + transform.y}%`,
+        transform: `translate(-50%, -50%) scale(${scale}) rotate(${transform.rotation}deg) scaleX(${transform.flipX ? -1 : 1}) scaleY(${transform.flipY ? -1 : 1})`,
+        opacity: Math.max(0, Math.min(1, transform.opacity / 100)),
+        transformOrigin: "center",
+      }}
+    >
+      <div
+        className="pointer-events-none whitespace-pre-wrap"
+        style={{
+          color: clip.color,
+          fontFamily: clip.fontFamily,
+          fontWeight: clip.fontWeight,
+          fontSize: `${(clip.fontSize / 1920) * 100}cqw`,
+          textAlign: clip.align,
+          lineHeight: 1.18,
+          textShadow: "0 2px 18px rgba(0,0,0,0.35)",
+        }}
+      >
+        {clip.text}
+      </div>
+      {selected && !locked ? (
+        <OverlayTransformHandles
+          label={clip.label}
+          onResize={(event) => beginDrag(event, "resize")}
+          onRotate={(event) => beginDrag(event, "rotate")}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function TextLayer({ frame }: { frame: EvaluatedFrame }) {
+  return (
+    <>
+      {frame.text.map((layer) => (
+        <TextItem key={layer.clip.id} layer={layer} />
+      ))}
+    </>
+  );
+}
+
+interface ShapeDragState {
+  mode: "move" | "resize" | "rotate";
+  pointerId: number;
+  startClientX: number;
+  startClientY: number;
+  startX: number;
+  startY: number;
+  startScale: number;
+  startRotation: number;
   centerClientX: number;
   centerClientY: number;
   canvasWidth: number;
@@ -694,14 +936,16 @@ function ShapeItem({ layer }: { layer: EvaluatedShapeLayer }) {
     state.composition.tracks.find((track) => track.id === clip.trackId)?.locked ?? false;
   const locked = trackLocked || clip.locked;
   const selected = state.selectedClipIds.includes(clip.id);
-  const isCircle = clip.shape === "circle";
 
   const select = () => {
     dispatch({ type: "SELECT_CLIP", trackId: clip.trackId, clipId: clip.id });
     dispatch({ type: "SELECT_TOOL", tool: "text" });
   };
 
-  const beginDrag = (event: React.PointerEvent<HTMLElement>, mode: "move" | "resize") => {
+  const beginDrag = (
+    event: React.PointerEvent<HTMLElement>,
+    mode: ShapeDragState["mode"],
+  ) => {
     if (event.button !== 0) {
       return;
     }
@@ -715,72 +959,107 @@ function ShapeItem({ layer }: { layer: EvaluatedShapeLayer }) {
     event.preventDefault();
     const canvasRect = canvas.getBoundingClientRect();
     const rect = wrapper.getBoundingClientRect();
+    const startClientX = event.clientX;
+    const startClientY = event.clientY;
+    const startX = clip.transform.x;
+    const startY = clip.transform.y;
+    const startScale = clip.transform.scale;
+    const startRotation = clip.transform.rotation;
+    const startTransform = clip.transform;
+    const centerClientX = rect.left + rect.width / 2;
+    const centerClientY = rect.top + rect.height / 2;
+    const canvasWidth = Math.max(1, canvasRect.width);
+    const canvasHeight = Math.max(1, canvasRect.height);
     dragRef.current = {
       mode,
       pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      startX: clip.transform.x,
-      startY: clip.transform.y,
-      startScale: clip.transform.scale,
-      centerClientX: rect.left + rect.width / 2,
-      centerClientY: rect.top + rect.height / 2,
-      canvasWidth: Math.max(1, canvasRect.width),
-      canvasHeight: Math.max(1, canvasRect.height),
+      startClientX,
+      startClientY,
+      startX,
+      startY,
+      startScale,
+      startRotation,
+      centerClientX,
+      centerClientY,
+      canvasWidth,
+      canvasHeight,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
-  };
 
-  const handlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) {
-      return;
-    }
-    if (drag.mode === "move") {
-      const dx = ((event.clientX - drag.startClientX) / drag.canvasWidth) * 100;
-      const dy = ((event.clientY - drag.startClientY) / drag.canvasHeight) * 100;
-      // Keep the shape centre on the canvas so it can always be grabbed again.
-      const x = Number(clampNumber(drag.startX + dx, -50, 50).toFixed(2));
-      const y = Number(clampNumber(drag.startY + dy, -50, 50).toFixed(2));
+    // Window listeners survive the select() re-render that would drop element capture.
+    const handleMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== event.pointerId) {
+        return;
+      }
+      if (mode === "move") {
+        const dx = ((moveEvent.clientX - startClientX) / canvasWidth) * 100;
+        const dy = ((moveEvent.clientY - startClientY) / canvasHeight) * 100;
+        // Keep the shape centre on the canvas so it can always be grabbed again.
+        const x = Number(clampNumber(startX + dx, -50, 50).toFixed(2));
+        const y = Number(clampNumber(startY + dy, -50, 50).toFixed(2));
+        updateComposition(
+          (current) =>
+            updateClip<ShapeClip>(current, clip.id, {
+              transform: { ...startTransform, x, y },
+            }),
+          `shape-${clip.id}-drag`,
+        );
+        return;
+      }
+      if (mode === "resize") {
+        const startDistance = Math.hypot(
+          startClientX - centerClientX,
+          startClientY - centerClientY,
+        );
+        const distance = Math.hypot(
+          moveEvent.clientX - centerClientX,
+          moveEvent.clientY - centerClientY,
+        );
+        const scale = Math.round(
+          clampNumber(startScale * (distance / Math.max(1, startDistance)), 2, 400),
+        );
+        updateComposition(
+          (current) =>
+            updateClip<ShapeClip>(current, clip.id, {
+              transform: { ...startTransform, scale },
+            }),
+          `shape-${clip.id}-resize`,
+        );
+        return;
+      }
+      const startAngle = Math.atan2(
+        startClientY - centerClientY,
+        startClientX - centerClientX,
+      );
+      const angle = Math.atan2(
+        moveEvent.clientY - centerClientY,
+        moveEvent.clientX - centerClientX,
+      );
+      const rotation = normalizeRotationDeg(
+        startRotation + ((angle - startAngle) * 180) / Math.PI,
+      );
       updateComposition(
         (current) =>
           updateClip<ShapeClip>(current, clip.id, {
-            transform: { ...clip.transform, x, y },
+            transform: { ...startTransform, rotation },
           }),
-        `shape-${clip.id}-drag`,
+        `shape-${clip.id}-rotate`,
       );
-      return;
-    }
-    const startDistance = Math.hypot(
-      drag.startClientX - drag.centerClientX,
-      drag.startClientY - drag.centerClientY,
-    );
-    const distance = Math.hypot(
-      event.clientX - drag.centerClientX,
-      event.clientY - drag.centerClientY,
-    );
-    const scale = Math.round(
-      clampNumber(drag.startScale * (distance / Math.max(1, startDistance)), 2, 400),
-    );
-    updateComposition(
-      (current) =>
-        updateClip<ShapeClip>(current, clip.id, {
-          transform: { ...clip.transform, scale },
-        }),
-      `shape-${clip.id}-resize`,
-    );
+    };
+    const handleUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== event.pointerId) {
+        return;
+      }
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
+      dragRef.current = null;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", handleMove);
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
   };
-
-  const endDrag = (event: React.PointerEvent<HTMLElement>) => {
-    if (dragRef.current?.pointerId !== event.pointerId) {
-      return;
-    }
-    dragRef.current = null;
-    setDragging(false);
-  };
-
-  const borderWidth = `${(clip.strokeWidth / 1920) * 100}cqw`;
 
   return (
     <div
@@ -788,10 +1067,8 @@ function ShapeItem({ layer }: { layer: EvaluatedShapeLayer }) {
       role="group"
       aria-label={`${clip.label} shape`}
       data-shape-id={clip.id}
+      data-shape-kind={clip.shape}
       onPointerDown={(event) => beginDrag(event, "move")}
-      onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
       className={
         "absolute touch-none select-none outline-offset-2 " +
         (locked ? "cursor-default" : dragging ? "cursor-grabbing" : "cursor-grab") +
@@ -805,28 +1082,87 @@ function ShapeItem({ layer }: { layer: EvaluatedShapeLayer }) {
         left: `${50 + transform.x}%`,
         top: `${50 + transform.y}%`,
         width: `${transform.scale}%`,
-        aspectRatio: isCircle ? "1 / 1" : "1 / 0.62",
+        aspectRatio: shapeAspectRatio(clip.shape),
         transform: `translate(-50%, -50%) rotate(${transform.rotation}deg) scaleX(${transform.flipX ? -1 : 1}) scaleY(${transform.flipY ? -1 : 1})`,
+        opacity: Math.max(0, Math.min(1, transform.opacity / 100)),
       }}
     >
-      <div
-        className="pointer-events-none h-full w-full"
-        style={{
-          background: clip.fill ?? "transparent",
-          border: clip.strokeWidth > 0 ? `${borderWidth} solid ${clip.stroke}` : "none",
-          borderRadius: isCircle ? "9999px" : "0",
-          opacity: Math.max(0, Math.min(1, transform.opacity / 100)),
-        }}
-      />
+      <div className="pointer-events-none relative h-full w-full">
+        <ShapeGeometry kind={clip.shape} fill={clip.fill} stroke={clip.stroke} strokeWidth={clip.strokeWidth} />
+        {clip.text.trim() ? (
+          <span
+            className="absolute inset-0 flex items-center justify-center overflow-hidden px-[10%] text-center leading-tight whitespace-pre-wrap break-words"
+            style={{
+              color: clip.textColor,
+              fontFamily: clip.fontFamily,
+              fontWeight: clip.fontWeight,
+              fontSize: `${(clip.fontSize / 1920) * 100}cqw`,
+            }}
+          >
+            {clip.text}
+          </span>
+        ) : null}
+      </div>
       {selected && !locked ? (
-        <button
-          type="button"
-          aria-label={`Resize ${clip.label}`}
-          onPointerDown={(event) => beginDrag(event, "resize")}
-          className="absolute -bottom-2 -right-2 h-3.5 w-3.5 cursor-nwse-resize touch-none rounded-sm border border-primary-foreground bg-primary"
+        <OverlayTransformHandles
+          label={clip.label}
+          onResize={(event) => beginDrag(event, "resize")}
+          onRotate={(event) => beginDrag(event, "rotate")}
         />
       ) : null}
     </div>
+  );
+}
+
+function ShapeGeometry({
+  kind,
+  fill,
+  stroke,
+  strokeWidth,
+}: {
+  kind: ShapeKind;
+  fill: string | null;
+  stroke: string;
+  strokeWidth: number;
+}) {
+  const fillColor = fill ?? "none";
+  const hasStroke = strokeWidth > 0;
+  const strokeColor = hasStroke ? stroke : "none";
+  const sw = shapeSvgStrokeWidth(strokeWidth);
+  const common = {
+    fill: fillColor,
+    stroke: strokeColor,
+    strokeWidth: sw,
+    strokeLinejoin: "round" as const,
+    strokeLinecap: "round" as const,
+  };
+
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      className="h-full w-full"
+      aria-hidden
+      preserveAspectRatio="none"
+    >
+      {kind === "rectangle" ? <rect x="4" y="4" width="92" height="92" {...common} /> : null}
+      {kind === "rounded-rectangle" ? (
+        <rect x="4" y="4" width="92" height="92" rx="14" ry="14" {...common} />
+      ) : null}
+      {kind === "circle" ? <circle cx="50" cy="50" r="46" {...common} /> : null}
+      {kind === "ellipse" ? <ellipse cx="50" cy="50" rx="46" ry="32" {...common} /> : null}
+      {kind === "triangle" ? (
+        <polygon points="50,6 94,94 6,94" {...common} />
+      ) : null}
+      {kind === "diamond" ? (
+        <polygon points="50,4 96,50 50,96 4,50" {...common} />
+      ) : null}
+      {kind === "line" ? (
+        <line x1="4" y1="50" x2="96" y2="50" stroke={hasStroke ? stroke : fill ?? stroke} strokeWidth={Math.max(sw, 6)} strokeLinecap="round" />
+      ) : null}
+      {kind === "arrow" ? (
+        <polygon points="4,35 62,35 62,18 96,50 62,82 62,65 4,65" {...common} />
+      ) : null}
+    </svg>
   );
 }
 

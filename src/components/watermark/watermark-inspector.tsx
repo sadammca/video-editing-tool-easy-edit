@@ -926,7 +926,11 @@ export function WatermarkInspector({ project }: { project: StudioProject }) {
                 size="sm"
                 variant="destructive"
                 onClick={() => {
-                  updateComposition((next) => removeClip(next, selected.id));
+                  updateComposition((next) =>
+                    removeClip(next, selected.id, {
+                      ripple: state.rippleDeleteEnabled,
+                    }),
+                  );
                   dispatch({ type: "CLEAR_CLIP_SELECTION" });
                 }}
               >

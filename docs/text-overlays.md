@@ -4,8 +4,8 @@
 
 - **Models**: `TextClip` and `ShapeClip` (`src/types/composition.ts`) live on dedicated `text` and `shape` tracks (`CompositionTrack`).
 - **Text Controls**: text content, `fontFamily`, `fontSize` (`8..240px`), `fontWeight` (`300`–`700`), `color`, `align` (`left`, `center`, `right`), `transform` (X/Y, scale, rotation, opacity, flip), `startMs`, and `durationMs`.
-- **Shape Controls**: `rectangle` and `circle`, `fill`, `stroke`, `strokeWidth`, `transform`, `startMs`, and `durationMs`.
-- **Canvas Positioning**: `TextLayer` and `ShapeLayer` in `src/components/editor/preview-stage.tsx` use canvas-percentage coordinates (`50 + x%`, `50 + y%`) centered with `translate(-50%, -50%)` so preview positions match FFmpeg `drawtext`/`drawbox` coordinates.
+- **Shape Controls**: kinds from `SHAPE_KIND_OPTIONS` (rectangle, rounded-rectangle, circle, ellipse, triangle, diamond, line, arrow), `fill`, `stroke`, `strokeWidth`, optional centred `text` / `textColor` / font fields, `transform`, `startMs`, and `durationMs`. Add via the **Add shape…** dropdown.
+- **Canvas Positioning**: `TextLayer` and `ShapeLayer` in `src/components/editor/preview-stage.tsx` use canvas-percentage coordinates (`50 + x%`, `50 + y%`) centered with `translate(-50%, -50%)` so preview positions match FFmpeg `drawtext`/`drawbox` coordinates. Shape inner text is exported with centred `drawtext` on the shape box.
 
 ## Error Handling
 

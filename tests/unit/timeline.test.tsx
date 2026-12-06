@@ -44,15 +44,31 @@ describe("Timeline", () => {
     expect(imageClip).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("changes zoom using the timeline controls", async () => {
+  it("changes zoom using the timeline slider", async () => {
     const user = userEvent.setup();
     renderTimeline();
 
     expect(screen.getByText("100%")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Zoom in timeline" }));
-    expect(screen.getByText("125%")).toBeInTheDocument();
+    const zoom = screen.getByRole("slider", { name: "Timeline zoom" });
+    zoom.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.queryByText("100%")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reset timeline zoom" }));
     expect(screen.getByText("100%")).toBeInTheDocument();
+  });
+
+  it("toggles ripple delete and shows track badges", async () => {
+    const user = userEvent.setup();
+    renderTimeline();
+
+    const ripple = screen.getByRole("button", { name: "Ripple delete" });
+    expect(ripple).toHaveAttribute("aria-pressed", "true");
+    await user.click(ripple);
+    expect(ripple).toHaveAttribute("aria-pressed", "false");
+
+    expect(screen.getByText("I1")).toBeInTheDocument();
+    expect(screen.getByText("V1")).toBeInTheDocument();
+    expect(screen.getByText("A1")).toBeInTheDocument();
   });
 
   it("toggles track visibility", async () => {

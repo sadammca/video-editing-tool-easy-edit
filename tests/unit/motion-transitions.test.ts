@@ -67,44 +67,62 @@ describe("motion and transitions for image and video clips", () => {
     expect(videoLayer?.state.scaleX).toBeLessThan(1);
   });
 
-  it("supports transitions between image and video pairs without inventing invalid durations", () => {
+  it("supports per-track transitions without inventing invalid durations", () => {
     let comp = createTestComposition();
-    const first = addImageClip(comp, {
+    // Cross-track image→video pairs are not transition-adjacent in v0.2.
+    const image = addImageClip(comp, {
       mediaId: "img-1",
       label: "A",
       trackId: "track-images",
       durationMs: 1500,
     });
-    comp = first.composition;
-    const second = addVideoClip(comp, {
-      mediaId: "vid-1",
-      label: "B",
+    comp = image.composition;
+    const otherTrack = addVideoClip(comp, {
+      mediaId: "vid-cross",
+      label: "Other track",
       trackId: "track-videos",
       sourceDurationMs: 1500,
       hasAudioStream: false,
       startMs: 1500,
     });
+    comp = otherTrack.composition;
+    expect(previousVisualClip(comp, otherTrack.clip.id)).toBeNull();
+
+    // Same-track sequential videos can transition.
+    const first = addVideoClip(comp, {
+      mediaId: "vid-1",
+      label: "B1",
+      trackId: "track-videos",
+      sourceDurationMs: 1500,
+      hasAudioStream: false,
+    });
+    comp = first.composition;
+    const second = addVideoClip(comp, {
+      mediaId: "vid-2",
+      label: "B2",
+      trackId: "track-videos",
+      sourceDurationMs: 1500,
+      hasAudioStream: false,
+    });
     comp = second.composition;
 
     expect(previousVisualClip(comp, second.clip.id)?.id).toBe(first.clip.id);
 
-    const refused = applyTransitionType(comp, second.clip.id, "cross-dissolve");
-    // Clips are adjacent and long enough — should apply.
-    expect(refused.applied).toBe(true);
-    comp = refused.composition;
+    const applied = applyTransitionType(comp, second.clip.id, "cross-dissolve");
+    expect(applied.applied).toBe(true);
+    comp = applied.composition;
 
     const tooLong = updateTransition(comp, second.clip.id, { durationMs: 10_000 });
     expect(tooLong.applied).toBe(false);
     expect(tooLong.message).toMatch(/cannot exceed/i);
 
-    const mid = evaluateComposition(comp, 1750);
+    const midMs = second.clip.startMs + 250;
+    const mid = evaluateComposition(comp, midMs);
     expect(mid.transition?.type).toBe("cross-dissolve");
     expect(mid.layers.some((layer) => layer.role === "outgoing")).toBe(true);
 
     comp = removeTransition(comp, second.clip.id);
-    expect(
-      evaluateComposition(comp, 1750).transition,
-    ).toBeNull();
+    expect(evaluateComposition(comp, midMs).transition).toBeNull();
   });
 
   it("edits keyframes, persists them, and keeps undoable composition updates serializable", () => {

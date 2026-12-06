@@ -113,7 +113,9 @@ export function useEditorShortcuts(): void {
       }
 
       event.preventDefault();
-      updateComposition((current) => removeClips(current, removableIds));
+      updateComposition((current) =>
+        removeClips(current, removableIds, { ripple: state.rippleDeleteEnabled }),
+      );
       dispatch({ type: "CLEAR_CLIP_SELECTION" });
     };
 
@@ -123,6 +125,7 @@ export function useEditorShortcuts(): void {
     dispatch,
     frameRate,
     state.composition.tracks,
+    state.rippleDeleteEnabled,
     state.selectedClipIds,
     updateComposition,
   ]);

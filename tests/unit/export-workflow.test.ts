@@ -123,7 +123,7 @@ describe("export render plan and workflow", () => {
   });
 
   it("exports circles as circles and honours no-fill and border for both shapes", () => {
-    const planWith = (shape: "circle" | "rectangle", patch: Partial<ShapeClip>) => {
+    const planWith = (shape: ShapeClip["shape"], patch: Partial<ShapeClip>) => {
       const base = createTestComposition();
       const added = addShapeClip(base, { trackId: "track-shapes", shape, durationMs: 2000 });
       const comp = updateClip<ShapeClip>(added.composition, added.clip.id, patch);
@@ -144,6 +144,23 @@ describe("export render plan and workflow", () => {
     const ringCircle = planWith("circle", { fill: null, stroke: "#00ff00", strokeWidth: 6 });
     expect(ringCircle.match(/geq=/g)).toHaveLength(1);
     expect(ringCircle).toContain("geq=r=0:g=255:b=0");
+
+    // Inner text is centred on the shape after the fill/stroke layers.
+    const labeled = planWith("rectangle", {
+      fill: "#ffffff",
+      text: "Sale",
+      textColor: "#111827",
+      fontSize: 40,
+    });
+    expect(labeled).toContain("drawtext=text='Sale'");
+    expect(labeled).toContain("fontcolor=#111827@");
+
+    // Extra kinds export through geq plates (not drawbox).
+    const triangle = planWith("triangle", { fill: "#ff00ff", strokeWidth: 0 });
+    expect(triangle).toContain("geq=");
+    expect(triangle).not.toContain("drawbox=");
+    const arrow = planWith("arrow", { fill: "#00ffff", strokeWidth: 0 });
+    expect(arrow).toContain("geq=");
 
     // Rectangle: fill + border are separate boxes; no-fill drops the filled box.
     const filledRect = planWith("rectangle", { fill: "#0000ff", stroke: "#ffffff", strokeWidth: 4 });

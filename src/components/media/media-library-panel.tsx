@@ -32,7 +32,7 @@ import { useEditor } from "@/features/video-editor/editor-store";
 import type { StudioProject } from "@/features/projects/types";
 import { usePlatform } from "@/hooks/use-platform";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { DEFAULT_BACKGROUND } from "@/lib/composition/defaults";
+import { DEFAULT_BACKGROUND, resolveTargetTrack } from "@/lib/composition/defaults";
 import { detachRemovedMedia } from "@/lib/composition/sanitize";
 import {
   addAudioClip,
@@ -329,7 +329,8 @@ export function MediaLibraryPanel({
     const images = references.filter((item) => item.kind === "image");
     const videos = references.filter((item) => item.kind === "video");
     const audio = references.filter((item) => item.kind === "audio");
-    const videoTrack = next.tracks.find((track) => track.kind === "video");
+    const preferredTrackId = editorState.selectedTrackId;
+    const videoTrack = resolveTargetTrack(next, "video", preferredTrackId);
     if (videoTrack && videos.length > 0) {
       for (const reference of videos) {
         const outcome = addVideoClip(next, {
@@ -343,7 +344,7 @@ export function MediaLibraryPanel({
         lastTrackId = outcome.clip.trackId;
       }
     }
-    const imageTrack = next.tracks.find((track) => track.kind === "image");
+    const imageTrack = resolveTargetTrack(next, "image", preferredTrackId);
     if (imageTrack && images.length > 0) {
       for (const reference of images) {
         const outcome = addImageClip(next, {
@@ -356,7 +357,7 @@ export function MediaLibraryPanel({
         lastTrackId = outcome.clip.trackId;
       }
     }
-    const audioTrack = next.tracks.find((track) => track.kind === "audio");
+    const audioTrack = resolveTargetTrack(next, "audio", preferredTrackId);
     if (audioTrack && audio.length > 0) {
       for (const reference of audio) {
         const outcome = addAudioClip(next, {
