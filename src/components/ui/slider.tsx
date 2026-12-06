@@ -14,8 +14,8 @@ const Slider = React.forwardRef<
     className={cn("relative flex w-full touch-none select-none items-center", className)}
     {...props}
   >
-    <SliderPrimitive.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-surface-3">
-      <SliderPrimitive.Range className="absolute h-full bg-primary" />
+    <SliderPrimitive.Track className="relative block h-1.5 w-full grow overflow-hidden rounded-full bg-surface-3">
+      <SliderPrimitive.Range className="absolute block h-full bg-primary" />
     </SliderPrimitive.Track>
     {/* The accessible name belongs on the role="slider" thumb, not the root container. */}
     <SliderPrimitive.Thumb

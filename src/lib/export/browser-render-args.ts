@@ -5,7 +5,7 @@ import type { ExportFormat } from "@/types/export";
 /** Virtual font path written into the ffmpeg.wasm filesystem for drawtext. */
 export const BROWSER_FONT_PATH = "/fonts/font.ttf";
 /**
- * ffmpeg.wasm is single-threaded, so encode speed dominates export time. `ultrafast`
+ * ffmpeg.wasm is far slower than native FFmpeg, so encode speed dominates export time. `ultrafast`
  * trades larger files (at the same CRF) for a much shorter render than `veryfast`.
  */
 export const BROWSER_X264_PRESET = "ultrafast";
@@ -114,7 +114,7 @@ export function browserRenderLoadWarning(
     durationSec > HEAVY_DURATION_SEC ||
     pixels * durationSec > HEAVY_PIXEL_SECONDS
   ) {
-    return "This is a heavy render for the browser. ffmpeg.wasm is single-threaded with about 2 GB of memory, so 4K or long exports may be very slow or fail. Consider 1080p or a shorter timeline.";
+    return "This is a heavy render for the browser. ffmpeg.wasm has about 2 GB of memory and limited speed in a browser tab, so 4K or long exports may be very slow or fail. Consider 1080p or a shorter timeline.";
   }
   return null;
 }

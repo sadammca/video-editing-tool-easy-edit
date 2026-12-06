@@ -1,4 +1,5 @@
 import { MIN_CLIP_DURATION_MS, MAX_CLIP_DURATION_MS } from "@/lib/composition/defaults";
+import { splitMotion } from "@/lib/composition/motion";
 import { computeVideoTimelineDurationMs } from "@/lib/composition/time";
 import {
   clamp,
@@ -331,11 +332,13 @@ export function removeVideoSection(
   );
   const delta = firstDuration + secondDuration - clip.durationMs;
 
+  const motionSplit = splitMotion(clip.motion, firstDuration);
   const firstClip: VideoClip = {
     ...clip,
     label: `${clip.label} A`,
     sourceOutMs: reqIn,
     durationMs: firstDuration,
+    motion: motionSplit.first,
   };
   const secondClip: VideoClip = {
     ...clip,
@@ -346,7 +349,9 @@ export function removeVideoSection(
     sourceOutMs: clip.sourceOutMs,
     durationMs: secondDuration,
     transform: { ...clip.transform },
-    transition: { ...clip.transition },
+    animation: { ...clip.animation, custom: { ...clip.animation.custom } },
+    motion: motionSplit.second,
+    transition: { ...clip.transition, type: "none" },
   };
 
   return {

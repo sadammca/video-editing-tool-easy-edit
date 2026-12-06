@@ -5,6 +5,7 @@ import type {
   CompositionTrack,
   CompositionTransform,
   EvaluatedAudioClip,
+  EvaluatedBackdrop,
   EvaluatedFrame,
   EvaluatedImageLayer,
   EvaluatedLogoLayer,
@@ -12,26 +13,30 @@ import type {
   EvaluatedTextLayer,
   EvaluatedTransition,
   EvaluatedVideoLayer,
+  EvaluatedVisualLayer,
   EvaluatedWatermarkLayer,
   ImageClip,
+  LayerMask,
   LogoClip,
   ProjectComposition,
   ShapeClip,
   TextClip,
-  TransitionType,
   VideoClip,
   WatermarkClip,
 } from "@/types/composition";
 
-import { evaluateImageTransform } from "./animation";
+import { buildClipChannels, type ChannelOptions, type ClipChannels } from "./channels";
+import { evalExpr } from "./expr";
 import { timelineToSourceMs } from "./time";
+import { endOfClip, sortedClips, timelineDurationMs } from "./timeline";
 import {
-  endOfClip,
-  findImageClipAt,
-  findVideoClipAt,
-  sortedClips,
-  timelineDurationMs,
-} from "./timeline";
+  BLUR_LEVELS,
+  resolveTransitions,
+  mainLayerZ,
+  visualBaseZ,
+  transitionProgressExpr,
+  visualClips,
+} from "./transitions";
 import { computeWatermarkBox } from "./watermark";
 
 export function audioGainAt(clip: AudioClip, timeMs: number): number {
@@ -62,26 +67,6 @@ function activeOnTrack(track: CompositionTrack, timeMs: number): CompositionClip
   });
 }
 
-function evaluateTransition(
-  clip: ImageClip,
-  previous: ImageClip | null,
-  localTimeMs: number,
-): EvaluatedTransition | null {
-  if (clip.transition.type === "none" || localTimeMs >= clip.transition.durationMs) {
-    return null;
-  }
-  const duration = Math.max(1, Math.min(clip.transition.durationMs, clip.durationMs));
-  return {
-    type: clip.transition.type as TransitionType,
-    progress: Math.max(0, Math.min(1, localTimeMs / duration)),
-    fromClip: previous,
-    fromMediaId: previous?.mediaId ?? null,
-    fromTransform: previous
-      ? evaluateImageTransform(previous, Math.max(0, previous.durationMs - 1))
-      : null,
-  };
-}
-
 function logoVisible(
   logo: LogoClip,
   image: ImageClip | null,
@@ -99,11 +84,184 @@ function logoVisible(
   return logo.sceneClipIds.includes(image.id);
 }
 
-function transformWithOpacity(
-  transform: CompositionTransform,
-  opacityScale = 1,
-): CompositionTransform {
-  return { ...transform, opacity: transform.opacity * opacityScale };
+
+const channelCache = new WeakMap<ImageClip | VideoClip, Map<string, ClipChannels>>();
+
+/** Channels for a clip, cached per clip object so playback does not rebuild the trees. */
+export function getClipChannels(
+  clip: ImageClip | VideoClip,
+  options: ChannelOptions,
+): ClipChannels {
+  const spec = options.role === "main" ? options.incoming : options.leaving;
+  const key = `${options.role}|${spec ? `${spec.type}:${spec.direction}:${spec.easing}:${spec.durationMs}` : "-"}`;
+  let perClip = channelCache.get(clip);
+  if (!perClip) {
+    perClip = new Map();
+    channelCache.set(clip, perClip);
+  }
+  let channels = perClip.get(key);
+  if (!channels) {
+    channels = buildClipChannels(clip, options);
+    perClip.set(key, channels);
+  }
+  return channels;
+}
+
+function layerTransform(layer: EvaluatedVisualLayer): CompositionTransform {
+  return {
+    x: layer.state.x,
+    y: layer.state.y,
+    scale: layer.state.scaleX * 100,
+    rotation: layer.state.rotation,
+    opacity: layer.state.opacity * 100,
+    flipX: layer.flipX,
+    flipY: layer.flipY,
+    fit: layer.fit,
+  };
+}
+
+function evaluateMask(channels: ClipChannels, tSec: number): LayerMask | null {
+  const mask = channels.mask;
+  if (!mask) return null;
+  const progress = Math.max(0, Math.min(1, evalExpr(mask.progress, tSec)));
+  if (mask.kind === "wipe") {
+    const direction = (["left", "right", "up", "down"] as const).find((item) => item === mask.direction) ?? "right";
+    return { kind: "wipe", direction, progress };
+  }
+  return { kind: "circle", direction: mask.direction === "close" ? "close" : "open", progress };
+}
+
+function toLayer(
+  clip: ImageClip | VideoClip,
+  channels: ClipChannels,
+  input: {
+    role: "main" | "outgoing";
+    hold: boolean;
+    /** Seconds fed to the channel expressions. */
+    tSec: number;
+    localTimeMs: number;
+    sourceTimeMs: number;
+    audioGain: number;
+    z: number;
+  },
+): EvaluatedVisualLayer {
+  const { tSec } = input;
+  return {
+    key: `${input.role}:${clip.id}`,
+    clip,
+    kind: clip.type,
+    mediaId: clip.mediaId,
+    role: input.role,
+    hold: input.hold,
+    localTimeMs: input.localTimeMs,
+    sourceTimeMs: input.sourceTimeMs,
+    audioGain: input.audioGain,
+    state: {
+      x: evalExpr(channels.x, tSec),
+      y: evalExpr(channels.y, tSec),
+      scaleX: evalExpr(channels.scaleX, tSec),
+      scaleY: evalExpr(channels.scaleY, tSec),
+      rotation: evalExpr(channels.rotation, tSec),
+      opacity: evalExpr(channels.opacity, tSec),
+    },
+    blurLevel: Math.round(Math.max(0, Math.min(1, evalExpr(channels.blur, tSec))) * BLUR_LEVELS),
+    mask: evaluateMask(channels, tSec),
+    flipX: clip.transform.flipX,
+    flipY: clip.transform.flipY,
+    fit: clip.transform.fit,
+    blurBackground: clip.transform.fit === "blur",
+    z: input.z,
+  };
+}
+
+/**
+ * Resolve every image and video layer at `timeMs`, bottom first: held outgoing clips of
+ * running transitions, then the clips that are playing. Preview and export both derive
+ * from the same channel expressions, so they agree on every frame.
+ */
+export function evaluateVisualLayers(
+  composition: ProjectComposition,
+  timeMs: number,
+): {
+  layers: EvaluatedVisualLayer[];
+  backdrops: EvaluatedBackdrop[];
+  transition: EvaluatedTransition | null;
+} {
+  const clips = visualClips(composition);
+  const resolved = resolveTransitions(composition);
+  const frameMs = 1000 / composition.settings.frameRate;
+  const layers: EvaluatedVisualLayer[] = [];
+  const backdrops: EvaluatedBackdrop[] = [];
+  let transition: EvaluatedTransition | null = null;
+
+  for (const item of resolved) {
+    const holdFrom = endOfClip(item.fromClip);
+    const until = item.startMs + item.durationMs;
+    if (timeMs < holdFrom || timeMs >= until) continue;
+    const channels = getClipChannels(item.toClip, { role: "main", incoming: item });
+    const outgoing = getClipChannels(item.fromClip, { role: "outgoing", leaving: item });
+    const tSec = (timeMs - item.startMs) / 1000;
+    const z = visualBaseZ(item.toClip) - 1;
+    layers.push(
+      toLayer(item.fromClip, outgoing, {
+        role: "outgoing",
+        hold: true,
+        tSec,
+        localTimeMs: item.fromClip.durationMs,
+        sourceTimeMs:
+          item.fromClip.type === "video"
+            ? timelineToSourceMs(item.fromClip, Math.max(item.fromClip.startMs, holdFrom - frameMs))
+            : 0,
+        audioGain: 0,
+        z,
+      }),
+    );
+    if (channels.backdrop && timeMs >= item.startMs) {
+      backdrops.push({ color: channels.backdrop, z: z - 1 });
+    }
+  }
+
+  for (const clip of clips) {
+    if (timeMs < clip.startMs || timeMs >= endOfClip(clip)) continue;
+    const localTimeMs = timeMs - clip.startMs;
+    const incoming =
+      resolved.find((item) => item.toClip.id === clip.id && localTimeMs < item.durationMs) ?? null;
+    const channels = getClipChannels(clip, { role: "main", incoming });
+    const audioGain =
+      clip.type === "video"
+        ? clip.muted || !clip.audioEnabled || clip.hasAudioStream === false
+          ? 0
+          : Math.max(0, Math.min(1, clip.volume / 100))
+        : 0;
+    layers.push(
+      toLayer(clip, channels, {
+        role: "main",
+        hold: false,
+        tSec: localTimeMs / 1000,
+        localTimeMs,
+        sourceTimeMs: clip.type === "video" ? timelineToSourceMs(clip, timeMs) : 0,
+        audioGain,
+        z: mainLayerZ(clip),
+      }),
+    );
+    if (incoming && !transition) {
+      transition = {
+        type: incoming.type,
+        progress: Math.max(
+          0,
+          Math.min(1, evalExpr(transitionProgressExpr(incoming), localTimeMs / 1000)),
+        ),
+        direction: incoming.direction,
+        fromClip: incoming.fromClip,
+        fromMediaId: incoming.fromClip.mediaId,
+        fromTransform: null,
+      };
+    }
+  }
+
+  layers.sort((a, b) => a.z - b.z);
+  backdrops.sort((a, b) => a.z - b.z);
+  return { layers, backdrops, transition };
 }
 
 export function evaluateComposition(
@@ -113,54 +271,31 @@ export function evaluateComposition(
 ): EvaluatedFrame {
   const durationMs = timelineDurationMs(composition);
   const timeMs = Math.max(0, Math.min(requestedTimeMs, Math.max(0, durationMs - 1)));
-  const foundVideo = findVideoClipAt(composition, timeMs);
-  const videoClip = foundVideo?.clip ?? null;
-  let videoLayer: EvaluatedVideoLayer | null = null;
-  if (videoClip) {
-    const audioGain =
-      videoClip.muted || !videoClip.audioEnabled || videoClip.hasAudioStream === false
-        ? 0
-        : Math.max(0, Math.min(1, videoClip.volume / 100));
-    videoLayer = {
-      clip: videoClip,
-      mediaId: videoClip.mediaId,
-      sourceTimeMs: timelineToSourceMs(videoClip, timeMs),
-      audioGain,
-      transform: { ...videoClip.transform },
-      fit: videoClip.transform.fit,
-      blurBackground: videoClip.transform.fit === "blur",
-    };
-  }
-
-  const found = findImageClipAt(composition, timeMs);
-  const image = found?.clip ?? null;
-  const localTimeMs = image ? timeMs - image.startMs : 0;
   const mediaById = new Map(mediaItems.map((item) => [item.id, item]));
-
-  let imageLayer: EvaluatedImageLayer | null = null;
-  let transition: EvaluatedTransition | null = null;
-
-  if (image) {
-    imageLayer = {
-      clip: image,
-      mediaId: image.mediaId,
-      transform: evaluateImageTransform(image, localTimeMs),
-      fit: image.transform.fit,
-      blurBackground: image.transform.fit === "blur",
-    };
-    transition = evaluateTransition(image, found?.previous ?? null, localTimeMs);
-    if (transition) {
-      imageLayer = {
-        ...imageLayer,
-        transform: transformWithOpacity(
-          imageLayer.transform,
-          transition.type === "fade" || transition.type === "crossfade"
-            ? transition.progress
-            : 1,
-        ),
-      };
-    }
-  }
+  const { layers, backdrops, transition } = evaluateVisualLayers(composition, timeMs);
+  const mainImage = layers.find((layer) => layer.role === "main" && layer.kind === "image") ?? null;
+  const mainVideo = layers.find((layer) => layer.role === "main" && layer.kind === "video") ?? null;
+  const image = (mainImage?.clip as ImageClip | undefined) ?? null;
+  const videoLayer: EvaluatedVideoLayer | null = mainVideo
+    ? {
+        clip: mainVideo.clip as VideoClip,
+        mediaId: mainVideo.mediaId,
+        sourceTimeMs: mainVideo.sourceTimeMs,
+        audioGain: mainVideo.audioGain,
+        transform: layerTransform(mainVideo),
+        fit: mainVideo.fit,
+        blurBackground: mainVideo.blurBackground,
+      }
+    : null;
+  const imageLayer: EvaluatedImageLayer | null = mainImage
+    ? {
+        clip: mainImage.clip as ImageClip,
+        mediaId: mainImage.mediaId,
+        transform: layerTransform(mainImage),
+        fit: mainImage.fit,
+        blurBackground: mainImage.blurBackground,
+      }
+    : null;
 
   const text: EvaluatedTextLayer[] = [];
   const shapes: EvaluatedShapeLayer[] = [];
@@ -217,6 +352,8 @@ export function evaluateComposition(
     timeMs,
     durationMs,
     background: { ...composition.background },
+    layers,
+    backdrops,
     video: videoLayer,
     image: imageLayer,
     transition,

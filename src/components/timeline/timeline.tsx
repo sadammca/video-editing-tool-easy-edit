@@ -1,23 +1,39 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BadgeCheck,
   Copy,
   Eye,
   EyeOff,
+  Image as ImageIcon,
   Lock,
   LockOpen,
   Minus,
+  Music2,
   Plus,
   RotateCcw,
   Scissors,
+  Shapes,
+  Stamp,
   Trash2,
+  Type,
+  Video,
+  type LucideIcon,
 } from "lucide-react";
 
+import { TRANSITION_DRAG_MIME } from "@/components/editor/motion-inspector";
 import { MediaThumbnail } from "@/components/media/media-thumbnail";
 import { Button } from "@/components/ui/button";
 import { trimVideoEnd, trimVideoStart } from "@/features/trimming";
 import { useEditor } from "@/features/video-editor/editor-store";
+import { hasMotion } from "@/lib/composition/motion";
+import { applyTransitionType } from "@/lib/composition/motion-edit";
+import {
+  isInstantTransition,
+  listTransitionBoundaries,
+  transitionLabel,
+} from "@/lib/composition/transitions";
 import {
   duplicateClip,
   moveClip,
@@ -27,22 +43,46 @@ import {
   resizeClip,
   splitClip,
 } from "@/lib/composition/timeline";
+import { formatFrameTimecode } from "@/lib/composition/time";
+import { TIMELINE_LABEL_WIDTH_PX } from "@/lib/timeline/constants";
+import { followPlayheadScrollLeft, playheadKeyToAction } from "@/lib/timeline/playhead";
+import { buildRulerTicks } from "@/lib/timeline/ruler-ticks";
 import { formatTimecode } from "@/lib/utilities/format";
+import { cn } from "@/lib/utils";
 import type { MediaReference } from "@/types";
-import type { CompositionClip, CompositionTrack } from "@/types/composition";
+import type {
+  CompositionClip,
+  CompositionTrack,
+  TransitionType,
+} from "@/types/composition";
+
+import { PlayheadHandle, PlayheadLine } from "./playhead";
+import { usePlayheadScrub } from "./use-playhead-scrub";
 
 const BASE_PIXELS_PER_SECOND = 50;
 const MIN_PIXELS_PER_SECOND = 25;
 const MAX_PIXELS_PER_SECOND = 240;
+const NUDGE_MS = 100;
+const SHIFT_NUDGE_MS = 1000;
 
 const TRACK_TONE: Record<CompositionClip["type"], string> = {
-  video: "bg-primary/20 border-primary/50",
-  image: "bg-warning/20 border-warning/40",
-  audio: "bg-success/20 border-success/40",
-  text: "bg-elevated border-border",
-  shape: "bg-primary/15 border-primary/40",
+  video: "bg-warning/25 border-warning/50",
+  image: "bg-primary/20 border-primary/40",
+  audio: "bg-success/25 border-success/50",
+  text: "bg-primary/30 border-primary/60",
+  shape: "bg-elevated border-border",
   logo: "bg-accent border-border",
-  watermark: "bg-primary/25 border-primary/60",
+  watermark: "bg-primary/15 border-primary/50",
+};
+
+const TRACK_ICONS: Record<CompositionTrack["kind"], LucideIcon> = {
+  image: ImageIcon,
+  audio: Music2,
+  text: Type,
+  shape: Shapes,
+  logo: BadgeCheck,
+  watermark: Stamp,
+  video: Video,
 };
 
 interface DragState {
@@ -71,37 +111,73 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
   const contentWidth = Math.max(durationSeconds * pixelsPerSecond + 240, 720);
   const playheadLeft = (state.playheadMs / 1000) * pixelsPerSecond;
   const composition = state.composition;
+  // Show the video track first, then images, so a video clip is never hidden
+  // below the fold of the short timeline panel.
+  const displayTracks = useMemo(() => {
+    const rank = (kind: CompositionTrack["kind"]) => (kind === "video" ? 0 : kind === "image" ? 1 : 2);
+    return [...composition.tracks].sort((a, b) => rank(a.kind) - rank(b.kind));
+  }, [composition.tracks]);
 
-  const setPlayheadFromClientX = useCallback(
-    (clientX: number) => {
-      const element = scrollRef.current;
-      if (!element) {
-        return;
-      }
-      const rect = element.getBoundingClientRect();
-      const x = clientX - rect.left + element.scrollLeft - 144;
-      dispatch({ type: "SET_PLAYHEAD", playheadMs: Math.max(0, (x / pixelsPerSecond) * 1000) });
-    },
-    [dispatch, pixelsPerSecond],
+  const fps = state.composition.settings.frameRate;
+  const { dragging: scrubbing, bind: scrubBind, seekToClientX } = usePlayheadScrub({
+    scrollRef,
+    pixelsPerSecond,
+    fps,
+    durationMs: state.durationMs,
+    playheadMs: state.playheadMs,
+    dispatch,
+  });
+  // Animate seeks, but never while dragging (no lag) or during playback.
+  const smoothSeek = !scrubbing && !state.isPlaying;
+  const playheadX = TIMELINE_LABEL_WIDTH_PX + playheadLeft;
+  const playheadTimecode = formatFrameTimecode(state.playheadMs, fps);
+  // Set when a press started on empty track space, so a click that merely
+  // ends there after a clip drag does not seek.
+  const emptyPressRef = useRef(false);
+
+  // Keep the playhead in view during playback, keyboard stepping, zooming and
+  // seeks from elsewhere. Scrubbing handles its own auto-scroll.
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element || scrubbing) {
+      return;
+    }
+    const next = followPlayheadScrollLeft({
+      playheadX: playheadLeft,
+      scrollLeft: element.scrollLeft,
+      clientWidth: element.clientWidth,
+      maxScrollLeft: element.scrollWidth - element.clientWidth,
+    });
+    if (next !== null) {
+      element.scrollLeft = next;
+    }
+  }, [playheadLeft, scrubbing]);
+
+  const ticks = useMemo(
+    () => buildRulerTicks(durationSeconds, pixelsPerSecond),
+    [durationSeconds, pixelsPerSecond],
   );
 
-  const handleRulerPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setPlayheadFromClientX(event.clientX);
-    const handleMove = (moveEvent: PointerEvent) => setPlayheadFromClientX(moveEvent.clientX);
-    const handleUp = () => {
-      window.removeEventListener("pointermove", handleMove);
-      window.removeEventListener("pointerup", handleUp);
-    };
-    window.addEventListener("pointermove", handleMove);
-    window.addEventListener("pointerup", handleUp);
-  };
-
-  const tickStepSeconds = durationSeconds > 120 ? 30 : durationSeconds > 60 ? 10 : 5;
-  const ticks: number[] = [];
-  for (let second = 0; second <= Math.max(durationSeconds, 10); second += tickStepSeconds) {
-    ticks.push(second);
-  }
+  const rulerTicks = useMemo(
+    () =>
+      ticks.map((tick) => (
+        <div
+          key={`${tick.major ? "m" : "i"}-${tick.second}`}
+          className="absolute bottom-0 flex flex-col items-start"
+          style={{ left: TIMELINE_LABEL_WIDTH_PX + tick.second * pixelsPerSecond }}
+        >
+          {tick.major ? (
+            <span className="pl-1 text-[10px] text-text-muted">
+              {Number.isInteger(tick.second)
+                ? formatTimecode(tick.second * 1000)
+                : formatFrameTimecode(tick.second * 1000, fps)}
+            </span>
+          ) : null}
+          <span className={cn("w-px bg-border", tick.major ? "h-2" : "h-1.5 opacity-60")} />
+        </div>
+      )),
+    [fps, pixelsPerSecond, ticks],
+  );
 
   const selected = state.composition.tracks
     .flatMap((track) => track.clips)
@@ -117,6 +193,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
     if (track.locked || ("locked" in clip && clip.locked)) {
       return;
     }
+    emptyPressRef.current = false;
     event.preventDefault();
     event.stopPropagation();
     const additive = mode === "move" && (event.shiftKey || event.metaKey || event.ctrlKey);
@@ -189,17 +266,56 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
     }
   };
 
+  const nudgeSelected = (deltaMs: number, mode: "move" | "trim-start" | "resize") => {
+    if (!selected) return;
+    const track = composition.tracks.find((item) => item.id === selected.trackId);
+    if (!track || track.locked || selected.locked) return;
+    updateComposition((current) => {
+      if (mode === "trim-start" && selected.type === "video") {
+        return trimVideoStart(
+          current,
+          selected.id,
+          selected.sourceInMs + deltaMs * selected.playbackSpeed,
+          { anchorEnd: true },
+        );
+      }
+      if (mode === "resize") {
+        if (selected.type === "video") {
+          return trimVideoEnd(
+            current,
+            selected.id,
+            selected.sourceOutMs + deltaMs * selected.playbackSpeed,
+          );
+        }
+        return resizeClip(current, selected.id, selected.durationMs + deltaMs, {
+          ripple: track.kind === "image",
+        });
+      }
+      return moveClip(current, selected.id, selected.startMs + deltaMs);
+    });
+  };
+
   return (
     <section
       aria-label="Timeline"
       className="flex h-[var(--timeline-height)] shrink-0 flex-col border-t border-border bg-sidebar"
     >
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-3">
-        <div className="flex items-center gap-2">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-2 sm:px-3">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
             Timeline
           </span>
-          <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] text-text-muted">
+          <span
+            className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-primary"
+            title="Playhead position (minutes:seconds:frames)"
+            data-timeline-timecode
+          >
+            {playheadTimecode}
+          </span>
+          <span
+            className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-text-muted"
+            data-timeline-duration
+          >
             {formatTimecode(state.durationMs)}
           </span>
         </div>
@@ -207,17 +323,18 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
           <Button
             size="sm"
             variant="ghost"
-            className="h-7 px-2"
+            className="h-7 touch-target px-2"
             disabled={!selected}
             onClick={splitSelected}
             aria-label="Split selected clip at playhead"
           >
-            <Scissors className="h-3.5 w-3.5" aria-hidden /> Split
+            <Scissors className="h-3.5 w-3.5" aria-hidden />
+            <span className="hidden sm:inline">Split</span>
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            className="h-7 px-2"
+            className="h-7 touch-target px-2"
             disabled={!selected}
             onClick={() => {
               if (!selected) return;
@@ -233,12 +350,13 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
             }}
             aria-label="Duplicate selected clip"
           >
-            <Copy className="h-3.5 w-3.5" aria-hidden /> Duplicate
+            <Copy className="h-3.5 w-3.5" aria-hidden />
+            <span className="hidden sm:inline">Duplicate</span>
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            className="h-7 px-2"
+            className="h-7 touch-target px-2"
             disabled={selectedCount === 0}
             onClick={() => {
               if (selectedCount === 0) return;
@@ -254,17 +372,16 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
             aria-label="Delete selected clip"
             title="Delete (Del / Backspace)"
           >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden /> Delete
-            {selectedCount > 1 ? ` (${selectedCount})` : ""}
+            <Trash2 className="h-3.5 w-3.5" aria-hidden />
+            <span className="hidden sm:inline">
+              Delete{selectedCount > 1 ? ` (${selectedCount})` : ""}
+            </span>
           </Button>
-          <span className="mx-1 h-4 w-px bg-border" />
-          <span className="mr-1 font-mono text-xs text-text-secondary">
-            {formatTimecode(state.playheadMs)} / {formatTimecode(state.durationMs)}
-          </span>
+          <span className="mx-1 hidden h-4 w-px bg-border sm:block" />
           <Button
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            className="h-7 w-7 touch-target"
             onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom - 0.25 })}
             aria-label="Zoom out timeline"
           >
@@ -276,7 +393,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
           <Button
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            className="h-7 w-7 touch-target"
             onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom + 0.25 })}
             aria-label="Zoom in timeline"
           >
@@ -285,7 +402,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
           <Button
             variant="ghost"
             size="icon"
-            className="h-7 w-7"
+            className="hidden h-7 w-7 touch-target sm:inline-flex"
             onClick={() => dispatch({ type: "SET_ZOOM", zoom: 1 })}
             aria-label="Reset timeline zoom"
           >
@@ -294,59 +411,71 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
         </div>
       </div>
 
-      <div ref={scrollRef} className="scrollbar-thin relative flex-1 overflow-auto">
-        <div style={{ width: contentWidth + 144 }} className="relative min-w-full">
+      <div ref={scrollRef} className="scrollbar-thin relative flex-1 overflow-auto touch-pan-x">
+        <div
+          style={{ width: contentWidth + TIMELINE_LABEL_WIDTH_PX }}
+          className="relative min-w-full"
+        >
           <div
             role="slider"
             aria-label="Timeline playhead"
+            aria-orientation="horizontal"
             aria-valuemin={0}
             aria-valuemax={state.durationMs}
             aria-valuenow={Math.round(state.playheadMs)}
+            aria-valuetext={playheadTimecode}
             tabIndex={0}
-            className="sticky top-0 z-[var(--z-sticky)] flex h-7 cursor-pointer select-none items-end border-b border-border bg-surface-1 pl-36"
-            onPointerDown={handleRulerPointerDown}
+            className="sticky top-0 z-[var(--z-sticky)] flex h-7 cursor-pointer touch-none select-none items-end border-b border-border bg-surface-1"
+            style={{ paddingLeft: TIMELINE_LABEL_WIDTH_PX }}
+            data-playhead-ruler
+            {...scrubBind}
             onKeyDown={(event) => {
-              if (event.key === "ArrowRight") {
-                dispatch({ type: "SET_PLAYHEAD", playheadMs: state.playheadMs + 500 });
-              } else if (event.key === "ArrowLeft") {
-                dispatch({ type: "SET_PLAYHEAD", playheadMs: state.playheadMs - 500 });
+              if (event.metaKey || event.ctrlKey || event.altKey) {
+                return;
+              }
+              const action = playheadKeyToAction(event, { fps });
+              if (action) {
+                event.preventDefault();
+                dispatch(action);
               }
             }}
           >
-            {ticks.map((second) => (
-              <div
-                key={second}
-                className="absolute bottom-0 flex flex-col items-start"
-                style={{ left: 144 + second * pixelsPerSecond }}
-              >
-                <span className="pl-1 text-[10px] text-text-muted">{formatTimecode(second * 1000)}</span>
-                <span className="h-2 w-px bg-border" />
-              </div>
-            ))}
+            {rulerTicks}
+            <PlayheadHandle
+              x={playheadX}
+              dragging={scrubbing}
+              smooth={smoothSeek}
+              label={playheadTimecode}
+            />
           </div>
 
           <div className="relative">
-            {composition.tracks.map((track) => {
+            {displayTracks.map((track) => {
               const trackSelected = state.selectedTrackId === track.id;
+              const TrackIcon = TRACK_ICONS[track.kind];
               return (
                 <div
                   key={track.id}
-                  className={
-                    "group flex h-12 items-center border-b border-border/70" +
-                    (trackSelected ? " bg-surface-1/60" : "")
-                  }
+                  className={cn(
+                    "group flex h-10 items-center border-b border-border/70",
+                    trackSelected && "bg-surface-1/60",
+                  )}
                 >
-                  <div className="sticky left-0 z-[var(--z-sticky)] flex h-full w-36 shrink-0 items-center justify-between border-r border-border bg-sidebar px-2">
+                  <div
+                    className="sticky left-0 z-[var(--z-sticky)] flex h-full shrink-0 items-center justify-between gap-1 border-r border-border bg-sidebar px-2"
+                    style={{ width: TIMELINE_LABEL_WIDTH_PX }}
+                  >
                     <button
                       type="button"
                       onClick={() => dispatch({ type: "SELECT_TRACK", trackId: track.id })}
-                      className={
-                        "truncate text-left text-[11px] font-medium " +
-                        (trackSelected ? "text-primary" : "text-text-secondary")
-                      }
+                      className={cn(
+                        "flex min-w-0 items-center gap-1.5 truncate text-left text-[11px] font-medium",
+                        trackSelected ? "text-primary" : "text-text-secondary",
+                      )}
                       aria-pressed={trackSelected}
                     >
-                      {track.name}
+                      <TrackIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                      <span className="truncate">{track.name}</span>
                     </button>
                     <div className="flex items-center gap-0.5">
                       <button
@@ -361,7 +490,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                         }
                         aria-label={`${track.visible ? "Hide" : "Show"} ${track.name} track`}
                         aria-pressed={!track.visible}
-                        className="rounded p-0.5 text-text-muted hover:text-foreground"
+                        className="touch-target rounded p-0.5 text-text-muted hover:text-foreground"
                       >
                         {track.visible ? (
                           <Eye className="h-3.5 w-3.5" aria-hidden />
@@ -381,7 +510,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                         }
                         aria-label={`${track.locked ? "Unlock" : "Lock"} ${track.name} track`}
                         aria-pressed={track.locked}
-                        className="rounded p-0.5 text-text-muted hover:text-foreground"
+                        className="touch-target rounded p-0.5 text-text-muted hover:text-foreground"
                       >
                         {track.locked ? (
                           <Lock className="h-3.5 w-3.5" aria-hidden />
@@ -395,7 +524,17 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                   <div
                     className="relative h-full flex-1"
                     style={{ opacity: track.visible ? 1 : 0.4 }}
-                    onClick={() => dispatch({ type: "SELECT_TRACK", trackId: track.id })}
+                    onPointerDown={(event) => {
+                      emptyPressRef.current = event.target === event.currentTarget;
+                    }}
+                    onClick={(event) => {
+                      dispatch({ type: "SELECT_TRACK", trackId: track.id });
+                      // Clicking empty track space seeks to that time.
+                      if (emptyPressRef.current && event.target === event.currentTarget) {
+                        seekToClientX(event.clientX);
+                      }
+                      emptyPressRef.current = false;
+                    }}
                   >
                     {track.clips.map((clip) => {
                       const selectedClip = state.selectedClipIds.includes(clip.id);
@@ -416,9 +555,13 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                               ? -(drag?.deltaMs ?? 0)
                               : 0),
                       );
+                      const animatedVisual =
+                        (clip.type === "image" || clip.type === "video") &&
+                        (hasMotion(clip.motion) ||
+                          clip.animation.preset !== "none" ||
+                          !isInstantTransition(clip.transition.type));
                       const hasBadge =
-                        (clip.type === "image" &&
-                          (clip.animation.preset !== "none" || clip.transition.type !== "none")) ||
+                        animatedVisual ||
                         (clip.type === "audio" && (clip.fadeInMs > 0 || clip.fadeOutMs > 0)) ||
                         (clip.type === "watermark" && clip.visible) ||
                         clip.type === "video";
@@ -427,75 +570,106 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                         "mediaId" in clip && clip.mediaId
                           ? mediaById.get(clip.mediaId)
                           : undefined;
+                      const leftPx = (Math.max(0, leftMs) / 1000) * pixelsPerSecond;
+                      const widthPx = Math.max((widthMs / 1000) * pixelsPerSecond, 28);
 
                       return (
-                        <button
+                        <div
                           key={clip.id}
-                          type="button"
-                          aria-label={clip.label}
-                          onPointerDown={(event) => beginClipDrag(event, clip, track, "move")}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            dispatch({
-                              type: "SELECT_CLIP",
-                              trackId: track.id,
-                              clipId: clip.id,
-                              additive: event.shiftKey || event.metaKey || event.ctrlKey,
-                            });
-                          }}
-                          aria-pressed={selectedClip}
-                          disabled={disabled}
-                          className={
-                            "absolute top-2 flex h-8 items-center gap-1.5 overflow-hidden rounded border px-2 text-left text-[11px] text-foreground transition-shadow " +
-                            TRACK_TONE[clip.type] +
-                            (selectedClip
-                              ? " ring-2 ring-primary ring-offset-1 ring-offset-background"
-                              : "") +
-                            (disabled
-                              ? " cursor-not-allowed opacity-60"
-                              : " cursor-grab active:cursor-grabbing")
-                          }
-                          style={{
-                            left: (Math.max(0, leftMs) / 1000) * pixelsPerSecond,
-                            width: Math.max((widthMs / 1000) * pixelsPerSecond, 28),
-                          }}
-                          title={
-                            clip.type === "video"
-                              ? `${clip.label} · ${formatTimecode(clip.durationMs)} (in ${formatTimecode(clip.sourceInMs)} – out ${formatTimecode(clip.sourceOutMs)})`
-                              : `${clip.label} · ${formatTimecode(clip.durationMs)}`
-                          }
+                          className="absolute top-1.5 z-[1] h-7"
+                          style={{ left: leftPx, width: widthPx }}
                         >
+                          <button
+                            type="button"
+                            aria-label={clip.label}
+                            onPointerDown={(event) => beginClipDrag(event, clip, track, "move")}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              dispatch({
+                                type: "SELECT_CLIP",
+                                trackId: track.id,
+                                clipId: clip.id,
+                                additive: event.shiftKey || event.metaKey || event.ctrlKey,
+                              });
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                dispatch({
+                                  type: "SELECT_CLIP",
+                                  trackId: track.id,
+                                  clipId: clip.id,
+                                  additive: event.shiftKey || event.metaKey || event.ctrlKey,
+                                });
+                                return;
+                              }
+                              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+                                return;
+                              }
+                              if (disabled || !selectedClip) {
+                                return;
+                              }
+                              event.preventDefault();
+                              const direction = event.key === "ArrowRight" ? 1 : -1;
+                              const amount = event.altKey ? SHIFT_NUDGE_MS : NUDGE_MS;
+                              const delta = direction * amount;
+                              if (event.shiftKey) {
+                                nudgeSelected(delta, "resize");
+                              } else if (event.metaKey || event.ctrlKey) {
+                                nudgeSelected(delta, "trim-start");
+                              } else {
+                                nudgeSelected(delta, "move");
+                              }
+                            }}
+                            aria-pressed={selectedClip}
+                            disabled={disabled}
+                            className={cn(
+                              "flex h-full w-full touch-none items-center gap-1.5 overflow-hidden rounded border px-2 text-left text-[11px] text-foreground transition-shadow",
+                              TRACK_TONE[clip.type],
+                              selectedClip &&
+                                "ring-2 ring-primary ring-offset-1 ring-offset-background",
+                              disabled
+                                ? "cursor-not-allowed opacity-60"
+                                : "cursor-grab active:cursor-grabbing",
+                            )}
+                            title={
+                              clip.type === "video"
+                                ? `${clip.label} · ${formatTimecode(clip.durationMs)} (in ${formatTimecode(clip.sourceInMs)} – out ${formatTimecode(clip.sourceOutMs)})`
+                                : `${clip.label} · ${formatTimecode(clip.durationMs)}`
+                            }
+                          >
+                            {mediaRef?.thumbnailPath && clip.type === "video" ? (
+                              <span className="h-5 w-7 shrink-0 overflow-hidden rounded-sm border border-border/50">
+                                <MediaThumbnail
+                                  path={mediaRef.thumbnailPath}
+                                  kind="video"
+                                  alt=""
+                                />
+                              </span>
+                            ) : hasBadge ? (
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+                                aria-hidden
+                              />
+                            ) : null}
+                            <span className="pointer-events-none truncate">{clip.label}</span>
+                            <span className="pointer-events-none ml-auto shrink-0 font-mono text-[9px] text-text-muted">
+                              {formatTimecode(clip.durationMs)}
+                            </span>
+                          </button>
                           {!disabled && selectedClip && clip.type === "video" ? (
-                            <span
-                              role="separator"
+                            <button
+                              type="button"
                               aria-label={`Trim start of ${clip.label}`}
                               onPointerDown={(event) =>
                                 beginClipDrag(event, clip, track, "trim-start")
                               }
-                              className="absolute left-0 top-0 h-full w-2 cursor-ew-resize bg-primary/40"
+                              className="absolute left-0 top-0 z-[1] h-full w-3 touch-target cursor-ew-resize rounded-l bg-primary/40"
                             />
                           ) : null}
-                          {mediaRef?.thumbnailPath && clip.type === "video" ? (
-                            <span className="h-5 w-7 shrink-0 overflow-hidden rounded-sm border border-border/50">
-                              <MediaThumbnail
-                                path={mediaRef.thumbnailPath}
-                                kind="video"
-                                alt=""
-                              />
-                            </span>
-                          ) : hasBadge ? (
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
-                              aria-hidden
-                            />
-                          ) : null}
-                          <span className="pointer-events-none truncate">{clip.label}</span>
-                          <span className="pointer-events-none ml-auto shrink-0 font-mono text-[9px] text-text-muted">
-                            {formatTimecode(clip.durationMs)}
-                          </span>
                           {!disabled && selectedClip ? (
-                            <span
-                              role="separator"
+                            <button
+                              type="button"
                               aria-label={
                                 clip.type === "video"
                                   ? `Trim end of ${clip.label}`
@@ -504,27 +678,117 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                               onPointerDown={(event) =>
                                 beginClipDrag(event, clip, track, "resize")
                               }
-                              className="absolute right-0 top-0 h-full w-2 cursor-ew-resize bg-primary/40"
+                              className="absolute right-0 top-0 z-[1] h-full w-3 touch-target cursor-ew-resize rounded-r bg-primary/40"
                             />
                           ) : null}
-                        </button>
+                          {selectedClip &&
+                          (clip.type === "image" || clip.type === "video") &&
+                          clip.motion.keyframes.length > 0
+                            ? clip.motion.keyframes.map((keyframe) => {
+                                const kfLeft =
+                                  ((keyframe.timeMs / Math.max(1, widthMs)) * widthPx) | 0;
+                                return (
+                                  <span
+                                    key={keyframe.id}
+                                    title={`${keyframe.property} @ ${Math.round(keyframe.timeMs)} ms`}
+                                    aria-hidden
+                                    className="pointer-events-none absolute top-0 z-[2] h-full w-0.5 bg-primary"
+                                    style={{ left: Math.min(widthPx - 2, Math.max(0, kfLeft)) }}
+                                  />
+                                );
+                              })
+                            : null}
+                        </div>
                       );
                     })}
+
+                    {listTransitionBoundaries(state.composition)
+                      .filter((boundary) => boundary.toClip.trackId === track.id)
+                      .map((boundary) => {
+                        const leftPx = (boundary.atMs / 1000) * pixelsPerSecond;
+                        const active = !isInstantTransition(boundary.transition.type);
+                        const selectedIncoming = state.selectedClipIds.includes(
+                          boundary.toClip.id,
+                        );
+                        return (
+                          <button
+                            key={`transition-${boundary.toClip.id}`}
+                            type="button"
+                            title={
+                              active
+                                ? `${transitionLabel(boundary.transition.type)} · ${boundary.transition.durationMs} ms`
+                                : "Drop a transition here"
+                            }
+                            aria-label={
+                              active
+                                ? `Edit ${transitionLabel(boundary.transition.type)} transition`
+                                : `Add transition before ${boundary.toClip.label}`
+                            }
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              dispatch({
+                                type: "SELECT_CLIP",
+                                trackId: boundary.toClip.trackId,
+                                clipId: boundary.toClip.id,
+                              });
+                              dispatch({ type: "SELECT_TOOL", tool: "effects" });
+                            }}
+                            onDragOver={(event) => {
+                              if (
+                                event.dataTransfer.types.includes(TRANSITION_DRAG_MIME) ||
+                                event.dataTransfer.types.includes("text/plain")
+                              ) {
+                                event.preventDefault();
+                                event.dataTransfer.dropEffect = "copy";
+                              }
+                            }}
+                            onDrop={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              const raw =
+                                event.dataTransfer.getData(TRANSITION_DRAG_MIME) ||
+                                event.dataTransfer.getData("text/plain");
+                              if (!raw) return;
+                              const result = applyTransitionType(
+                                state.composition,
+                                boundary.toClip.id,
+                                raw as TransitionType,
+                              );
+                              if (result.applied) {
+                                updateComposition(() => result.composition);
+                                dispatch({
+                                  type: "SELECT_CLIP",
+                                  trackId: boundary.toClip.trackId,
+                                  clipId: boundary.toClip.id,
+                                });
+                                dispatch({ type: "SELECT_TOOL", tool: "effects" });
+                              }
+                            }}
+                            className={cn(
+                              "absolute top-1/2 z-[3] flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[9px] font-bold",
+                              active
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-dashed border-border bg-surface-2 text-text-muted",
+                              selectedIncoming && "ring-2 ring-primary ring-offset-1 ring-offset-background",
+                            )}
+                            style={{ left: leftPx }}
+                          >
+                            {active ? "T" : "+"}
+                          </button>
+                        );
+                      })}
                   </div>
                 </div>
               );
             })}
 
-            <div
-              className="pointer-events-none absolute top-0 z-[var(--z-sticky)] w-px bg-primary"
-              style={{ left: 144 + playheadLeft, height: "100%" }}
-              aria-hidden
-            >
-              <span className="absolute -left-1 top-0 h-2 w-2 rounded-full bg-primary" />
-            </div>
+            <PlayheadLine x={playheadX} smooth={smoothSeek} bind={scrubBind} />
 
             {state.durationMs === 0 ? (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center pl-36 text-xs text-text-muted">
+              <div
+                className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-text-muted"
+                style={{ paddingLeft: TIMELINE_LABEL_WIDTH_PX }}
+              >
                 Timeline is empty. Import video, images or audio in the media library and add them to the timeline.
               </div>
             ) : null}

@@ -183,13 +183,13 @@ export class BrowserExportService implements ExportService {
    * Starts the multi-threaded core when the page is cross-origin isolated and falls back to
    * the single-threaded core if it cannot start, so export never depends on SharedArrayBuffer.
    */
-  private async loadFfmpeg(jobId: string): Promise<FFmpeg> {
+  private async loadFfmpeg(jobId: string): Promise<{ ffmpeg: FFmpeg; variant: CoreVariant }> {
     const preferred = preferredCoreVariant();
     try {
-      return await this.startCore(jobId, preferred);
+      return { ffmpeg: await this.startCore(jobId, preferred), variant: preferred };
     } catch (cause) {
       if (preferred === "st" || this.jobs.get(jobId)?.cancelled) throw cause;
-      return this.startCore(jobId, "st");
+      return { ffmpeg: await this.startCore(jobId, "st"), variant: "st" };
     }
   }
 
@@ -281,6 +281,7 @@ export class BrowserExportService implements ExportService {
     const written: string[] = [];
     const logTail: string[] = [];
     let ffmpeg: FFmpeg | null = null;
+    let coreVariant: CoreVariant = "st";
     let percent = 0;
     // The estimate is based on encoding speed only; download and media prep time would inflate it.
     let renderStartedAt: number | null = null;
@@ -299,7 +300,9 @@ export class BrowserExportService implements ExportService {
     };
 
     try {
-      ffmpeg = await this.loadFfmpeg(jobId);
+      const loaded = await this.loadFfmpeg(jobId);
+      ffmpeg = loaded.ffmpeg;
+      coreVariant = loaded.variant;
       const job = this.jobs.get(jobId);
       if (!job || job.cancelled) {
         ffmpeg.terminate();
@@ -371,6 +374,11 @@ export class BrowserExportService implements ExportService {
         }
       });
 
+      if (coreVariant === "mt") {
+        // x264 uses all threads, but ffmpeg's threaded filter graph deadlocks in the wasm
+        // multi-threaded core (the render hangs at 0%), so the filter graph stays single-threaded.
+        args = ["-filter_complex_threads", "1", "-filter_threads", "1", ...args];
+      }
       this.update(jobId, { stage: "Rendering", percent: 0, etaSeconds: null });
       renderStartedAt = Date.now();
       written.push(outputName);

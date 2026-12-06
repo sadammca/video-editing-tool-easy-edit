@@ -290,6 +290,7 @@ describe("editor preview, properties, and export dialog", () => {
       expect(screen.getByRole("button", { name: "Cancel export" })).toBeInTheDocument();
     });
     await user.click(screen.getByRole("button", { name: "Cancel export" }));
+    await user.click(screen.getByRole("button", { name: "Cancel Export" }));
     expect(cancel).toHaveBeenCalledWith("job-42");
   });
 });

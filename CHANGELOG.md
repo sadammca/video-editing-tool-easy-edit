@@ -13,8 +13,15 @@ Status: pre-release. **Not ready for production** (see `docs/release/final-relea
 - Release documentation (`docs/release/*`), user guide (`docs/user-guide/*`), `VERSION.md`, `RELEASE_NOTES.md`, release/QA/security/packaging/regression agents and skills.
 - Tests: browser argument rewriting, drawtext escaping, public env, version consistency, real browser export e2e, WebM gating e2e.
 
+### Changed
+
+- Browser export is about 3x faster on 1080p: it uses the multi-threaded ffmpeg.wasm core (`@ffmpeg/core-mt`) when the page is cross-origin isolated (COOP/COEP headers in `next.config.ts`, web build only) and falls back to the single-threaded core otherwise. The filter graph is pinned to one thread because ffmpeg's threaded filters deadlock in the wasm core. x264 preset is now `ultrafast`; blurred-background fit renders its blur at 1/8 size.
+- The renderer core (~32 MB) is downloaded with real byte progress, cached (Cache API) and prefetched when the export dialog opens. Export progress is shown as a waveform (`WaveformProgress`).
+- If the renderer does not start within 30 seconds, export fails with an explanatory error instead of hanging.
+
 ### Fixed
 
+- Editor render loop ("Maximum update depth exceeded") in `useMediaPreviewUrls` when callers passed a new array every render (trim thumbnail strip).
 - Export video track was truncated (a 40 s project produced a 4 s video track) by `overlay shortest=1` and a 1 ms xfade.
 - Overlay/watermark text with an apostrophe failed the whole export; `%` rendered nothing; newlines printed `n`.
 - Build target and channel were wrong in production bundles (dynamic `process.env[key]`).

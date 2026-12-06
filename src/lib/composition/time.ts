@@ -62,6 +62,24 @@ export function sourceToTimelineMs(
   return clip.startMs + Math.max(0, Math.min(clip.durationMs, localTimeline));
 }
 
+/**
+ * Format milliseconds as a frame-accurate timecode: `mm:ss:ff` (or
+ * `hh:mm:ss:ff`), where `ff` is the frame within the current second at `fps`.
+ */
+export function formatFrameTimecode(ms: number, fps: number): string {
+  const safeFps = Number.isFinite(fps) && fps > 0 ? fps : 30;
+  const nominalFps = Math.max(1, Math.round(safeFps));
+  const totalFrames = msToFrameIndex(ms, safeFps);
+  const frames = totalFrames % nominalFps;
+  const totalSeconds = Math.floor(totalFrames / nominalFps);
+  const seconds = totalSeconds % 60;
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const hours = Math.floor(totalSeconds / 3600);
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  const base = hours > 0 ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
+  return `${base}:${pad(frames)}`;
+}
+
 /** Format milliseconds as `mm:ss.mmm` or `hh:mm:ss.mmm` for precise editing. */
 export function formatPreciseTimecode(ms: number): string {
   const clamped = Math.max(0, Math.round(ms));

@@ -33,12 +33,31 @@ belongs in Playwright, because jsdom does not implement image/video/audio decode
 
 - Dashboard shell renders with the persisted browser workspace.
 - Creating a project navigates to `/editor?project=<id>`.
-- The editor exposes all eight tools, preview, timeline and inspector.
+- The editor exposes all tools, preview, timeline and inspector.
 - Settings and Help render their sections.
 - Media import persists across reload, duplicate imports are skipped and references
   can be removed.
 - A deleted workspace media file shows "Missing" and can be relinked with a stable
   media id.
+- Layout checks in `layout.spec.ts` cover the viewport matrix below.
+
+### Viewport matrix (`layout.spec.ts`)
+
+| Project / size | Notes |
+| --- | --- |
+| 1920×1080 | Wide desktop |
+| 1366×768 | Standard desktop |
+| 1024×768 | Small desktop / tablet landscape |
+| 768×1024 | Tablet portrait |
+| 390×844 | Mobile portrait |
+| 360×740 | Small mobile |
+| 844×390 | Mobile landscape |
+
+Assertions: preview keeps project aspect ratio; 150% zoom creates scrollable
+overflow; a single current-time readout; no page-level horizontal overflow;
+toolbar / tools / preview / timeline reachable; tool sheets open below `lg`;
+export dialog fits. Real iOS Safari / Android Chrome are untested unless run
+manually.
 
 Playwright starts `pnpm dev` automatically on `http://localhost:3000` and reuses
 an existing server unless `CI` is set.
@@ -47,7 +66,8 @@ an existing server unless `CI` is set.
 
 - Tests exercise real browser OPFS persistence, file validation, copy, metadata,
   thumbnail generation, preview availability and relinking.
-- Export/rendering/trimming remain unimplemented and are not claimed as tested.
+- Browser export (ffmpeg.wasm, MP4/MOV) is covered where specs exercise it;
+  mobile export performance is not promised.
 - FSA folder selection is not automated; OPFS is the tested browser workspace.
 - Native/Tauri behavior cannot be executed without a Rust toolchain; see the
   phase report for the blocked checks.

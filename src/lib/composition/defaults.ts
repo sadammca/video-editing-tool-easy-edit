@@ -11,10 +11,14 @@ import {
   type CompositionTrack,
   type CompositionTransform,
   type ExportSettings,
+  type ClipMotion,
   type ImageClip,
   type ProjectComposition,
   type TransitionSettings,
+  type VideoClip,
 } from "@/types/composition";
+
+import { cloneMotion, createDefaultMotion } from "./motion";
 
 export const DEFAULT_IMAGE_DURATION_MS = 4_000;
 export const MIN_CLIP_DURATION_MS = 250;
@@ -65,6 +69,8 @@ export const DEFAULT_ANIMATION: AnimationSettings = {
 export const DEFAULT_TRANSITION: TransitionSettings = {
   type: "none",
   durationMs: 500,
+  direction: "right",
+  easing: "ease-in-out",
 };
 
 export const DEFAULT_BACKGROUND: BackgroundSettings = {
@@ -180,7 +186,24 @@ export function createImageClip(
     locked: false,
     transform: { ...DEFAULT_TRANSFORM },
     animation: { ...DEFAULT_ANIMATION, custom: { ...DEFAULT_ANIMATION.custom } },
+    motion: createDefaultMotion(),
     transition: { ...DEFAULT_TRANSITION },
+  };
+}
+
+/** New animation state for a video clip (same shape as an image clip's). */
+export function createVideoClipEffects(): Pick<VideoClip, "animation" | "motion" | "transition"> {
+  return {
+    animation: { ...DEFAULT_ANIMATION, custom: { ...DEFAULT_ANIMATION.custom } },
+    motion: createDefaultMotion(),
+    transition: { ...DEFAULT_TRANSITION },
+  };
+}
+
+function freshKeyframeIds(motion: ClipMotion): ClipMotion {
+  return {
+    ...motion,
+    keyframes: motion.keyframes.map((keyframe) => ({ ...keyframe, id: createId("kf") })),
   };
 }
 
@@ -190,6 +213,7 @@ export function cloneClip<T extends CompositionClip>(clip: T): T {
     id: createId(`clip-${clip.type}`),
     transform: "transform" in clip ? { ...clip.transform } : undefined,
     animation: "animation" in clip ? { ...clip.animation, custom: { ...clip.animation.custom } } : undefined,
+    motion: "motion" in clip ? freshKeyframeIds(cloneMotion(clip.motion)) : undefined,
     transition: "transition" in clip ? { ...clip.transition } : undefined,
   } as T;
 }

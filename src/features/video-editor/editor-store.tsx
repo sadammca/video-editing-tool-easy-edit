@@ -20,6 +20,7 @@ import type {
 import type { EditorToolId, SaveStatus } from "@/types/editor";
 
 import { timelineDurationMs } from "@/lib/composition/timeline";
+import { stepFrameMs } from "@/lib/composition/time";
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 4;
@@ -53,7 +54,10 @@ export type EditorAction =
   | { type: "CLEAR_CLIP_SELECTION" }
   | { type: "SELECT_MEDIA"; mediaId: string | null }
   | { type: "SET_ZOOM"; zoom: number }
-  | { type: "SET_PLAYHEAD"; playheadMs: number }
+  /** Seek to `playheadMs`; `pause` also stops playback (used by scrubbing). */
+  | { type: "SET_PLAYHEAD"; playheadMs: number; pause?: boolean }
+  /** Step the playhead by whole frames at `fps`; always pauses playback. */
+  | { type: "NUDGE_PLAYHEAD"; deltaFrames: number; fps: number }
   | { type: "SET_PLAYBACK_SPEED"; speed: number }
   | { type: "PLAY"; playheadMs?: number }
   | { type: "PLAY_SEGMENT"; startMs: number; endMs: number }
@@ -161,6 +165,18 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       return {
         ...state,
         playheadMs: clamp(action.playheadMs, 0, state.durationMs),
+        isPlaying: action.pause ? false : state.isPlaying,
+        previewRange: null,
+      };
+    case "NUDGE_PLAYHEAD":
+      return {
+        ...state,
+        playheadMs: clamp(
+          stepFrameMs(state.playheadMs, action.deltaFrames, action.fps),
+          0,
+          state.durationMs,
+        ),
+        isPlaying: false,
         previewRange: null,
       };
     case "SET_PLAYBACK_SPEED":

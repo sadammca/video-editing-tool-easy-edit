@@ -2,16 +2,17 @@
 
 ## Implementation Notes
 
-- **Supported Transitions**: `none`, `fade`, `crossfade`, `slide-left`, `slide-right`, and `zoom` (`TransitionType` in `src/types/composition.ts`).
-- **Evaluation**: `evaluateTransition` (`src/lib/composition/evaluation.ts`) computes normalized `progress` (`0..1`) during the incoming clip's `[0, durationMs)` window and provides `fromClip` / `fromTransform` for outgoing rendering.
-- **Preview & Export Parity**: `TransitionLayers` (`src/components/editor/preview-stage.tsx`) renders incoming/outgoing layers using `progress`; `buildRenderPlan` maps transitions to FFmpeg `xfade` filters.
+- **Supported Transitions**: `none`, `cut`, `cross-dissolve`, `fade-black`, `fade-white`, `slide-left`, `slide-right`, `slide-up`, `slide-down`, `zoom-in`, `zoom-out`, `blur`, `wipe`, and `circle-reveal` (`TransitionType` in `src/types/composition.ts`). Legacy ids `fade` / `crossfade` / `zoom` migrate on load.
+- **Evaluation**: `resolveTransitions` + `buildClipChannels` / `evaluateVisualLayers` compute transforms, opacity, blur and masks for both image and video clips. Outgoing clips hold their last frame so timeline length and audio sync stay fixed.
+- **Preview & Export Parity**: Preview (`preview-stage.tsx`) and export (`visual-layers.ts`) evaluate the same channel expressions.
+- **Editing**: `applyTransitionType`, `updateTransition`, and `removeTransition` in `motion-edit.ts` validate adjacency and duration. Timeline boundary markers support click-to-edit and drag-drop from the transition library.
 
 ## Error Handling
 
-- `validateTransitionDuration` (`src/lib/composition/timeline.ts`) clamps transition duration to `Math.min(5000, clip.durationMs, previous.durationMs)` during timeline edits so transitions cannot exceed short clips.
-- `validateComposition` emits `transition-too-long` or `invalid-transition` if an unnormalized composition violates bounds.
+- `validateTransitionFor` / `clampTransitions` keep durations within `Math.min(MAX_TRANSITION_DURATION_MS, from.durationMs, to.durationMs)`.
+- Invalid edits return a message and leave the composition unchanged.
 
 ## Testing Guidance
 
-- `tests/unit/composition.test.ts` tests transition duration clamping on short clips and `crossfade` evaluation mid-transition.
-- `tests/unit/export-workflow.test.ts` tests FFmpeg `xfade` filter generation.
+- `tests/unit/motion-transitions.test.ts` covers image/video pairs, invalid durations, and persistence.
+- `tests/unit/composition.test.ts` and `tests/unit/export-workflow.test.ts` cover evaluation and render-plan overlays.

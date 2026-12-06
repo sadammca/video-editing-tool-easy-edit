@@ -18,7 +18,7 @@ export function HomeRedirect() {
   }, [router]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
+    <div className="flex min-h-[100dvh] items-center justify-center p-4 sm:p-6">
       <p className="text-sm text-muted-foreground">
         Opening dashboard…{" "}
         <Link href={APP_CONFIG.routes.dashboard} className="text-primary underline">

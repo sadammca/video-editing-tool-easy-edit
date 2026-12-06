@@ -3,8 +3,13 @@
 import { useEffect } from "react";
 
 import { removeClips } from "@/lib/composition/timeline";
+import { playheadKeyToAction } from "@/lib/timeline/playhead";
 
 import { useEditor } from "./editor-store";
+
+/** Controls that use Space/Enter themselves, so Space must not toggle playback. */
+const ACTIVATABLE_SELECTOR =
+  'button, a[href], summary, [role="button"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="switch"], [role="radio"], [role="option"]';
 
 const EDITING_ROLES = new Set(["slider", "combobox", "textbox", "spinbutton", "searchbox"]);
 
@@ -29,6 +34,11 @@ export function isEditingTarget(target: EventTarget | null): boolean {
   ) {
     return true;
   }
+  // The timeline ruler is a slider only for assistive tech; it handles its
+  // own playhead keys and must not block Delete/Escape for selected clips.
+  if (target.closest("[data-playhead-ruler]")) {
+    return false;
+  }
   const role = target.getAttribute("role");
   return role !== null && EDITING_ROLES.has(role);
 }
@@ -41,17 +51,32 @@ export function isDialogOpen(root: ParentNode = document): boolean {
 /**
  * Global editor shortcuts that apply outside text fields and dialogs:
  * Delete/Backspace remove selected clips (skipping locked ones), Escape clears
- * the selection.
+ * the selection, and the playhead keys (Left/Right one frame, Shift + Left/Right
+ * one second, Home/End, Space play/pause) control the timeline.
  */
 export function useEditorShortcuts(): void {
   const { state, dispatch, updateComposition } = useEditor();
+  const frameRate = state.composition.settings.frameRate;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) {
         return;
       }
-      if (isEditingTarget(event.target) || isDialogOpen()) {
+      if (event.defaultPrevented || isEditingTarget(event.target) || isDialogOpen()) {
+        return;
+      }
+
+      const playheadAction = playheadKeyToAction(event, { fps: frameRate });
+      if (playheadAction) {
+        const isSpace = playheadAction.type === "TOGGLE_PLAY";
+        const onActivatable =
+          event.target instanceof Element && event.target.closest(ACTIVATABLE_SELECTOR) !== null;
+        // Space on a focused button/link activates it; leave that alone.
+        if (!(isSpace && onActivatable)) {
+          event.preventDefault();
+          dispatch(playheadAction);
+        }
         return;
       }
 
@@ -96,6 +121,7 @@ export function useEditorShortcuts(): void {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     dispatch,
+    frameRate,
     state.composition.tracks,
     state.selectedClipIds,
     updateComposition,

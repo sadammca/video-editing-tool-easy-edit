@@ -7,6 +7,13 @@ import type {
   ProjectComposition,
 } from "@/types/composition";
 
+import {
+  TRANSITION_LIBRARY,
+  findPreviousVisualClip,
+  isInstantTransition,
+  validateTransitionFor,
+  visualClips,
+} from "./transitions";
 import { endOfClip, sortedClips, timelineDurationMs, trackAllowsOverlap } from "./timeline";
 import {
   isSupportedWatermarkFont,
@@ -39,7 +46,8 @@ export function validateComposition(
     });
   }
 
-  const transitionTypes = new Set(["none", "fade", "crossfade", "slide-left", "slide-right", "zoom"]);
+  const transitionTypes = new Set<string>(TRANSITION_LIBRARY.map((item) => item.type));
+  const visual = visualClips(composition);
 
   for (const track of composition.tracks) {
     const sorted = sortedClips(track);
@@ -155,20 +163,26 @@ export function validateComposition(
           });
         }
       }
-      if (clip.type === "image") {
+      if (clip.type === "image" || clip.type === "video") {
         if (!transitionTypes.has(clip.transition.type)) {
           errors.push({
             code: "invalid-transition",
             message: `“${clip.label}” has an unsupported transition.`,
             clipId: clip.id,
           });
-        }
-        if (clip.transition.type !== "none") {
-          const max = Math.min(clip.durationMs, previous?.durationMs ?? clip.durationMs);
-          if (clip.transition.durationMs > max) {
+        } else if (!isInstantTransition(clip.transition.type)) {
+          const from = findPreviousVisualClip(visual, clip);
+          const check = validateTransitionFor(clip.transition, from, clip);
+          if (!from) {
+            warnings.push({
+              code: "transition-without-neighbour",
+              message: `The transition on “${clip.label}” is ignored: no clip ends where it starts.`,
+              clipId: clip.id,
+            });
+          } else if (!check.valid) {
             errors.push({
               code: "transition-too-long",
-              message: `The transition on “${clip.label}” is longer than the clip.`,
+              message: `The transition on “${clip.label}” is invalid. ${check.message ?? ""}`.trim(),
               clipId: clip.id,
             });
           }
@@ -179,6 +193,28 @@ export function validateComposition(
             message: `“${clip.label}” has an invalid animation speed.`,
             clipId: clip.id,
           });
+        }
+        for (const keyframe of clip.motion.keyframes) {
+          if (
+            !Number.isFinite(keyframe.timeMs) ||
+            !Number.isFinite(keyframe.value) ||
+            keyframe.timeMs < 0
+          ) {
+            errors.push({
+              code: "invalid-keyframe",
+              message: `“${clip.label}” has an invalid keyframe.`,
+              clipId: clip.id,
+            });
+            break;
+          }
+          if (keyframe.timeMs > clip.durationMs) {
+            warnings.push({
+              code: "keyframe-after-clip",
+              message: `“${clip.label}” has a keyframe after the clip end; it has no effect.`,
+              clipId: clip.id,
+            });
+            break;
+          }
         }
       }
       if (clip.type === "audio") {

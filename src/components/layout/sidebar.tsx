@@ -16,6 +16,7 @@ import {
 
 import { APP_CONFIG } from "@/config/app";
 import { useProjectCreation } from "@/features/projects/project-creation-provider";
+import { useIsWideEditor } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -26,24 +27,34 @@ const NAV_ITEMS = [
   { href: "/help", label: "Help & Support", icon: CircleHelp },
 ] as const;
 
-export function Sidebar() {
+export function Sidebar({
+  onNavigate,
+  forceExpanded = false,
+}: {
+  onNavigate?: () => void;
+  forceExpanded?: boolean;
+} = {}) {
   const pathname = usePathname();
   const { openCreateProject } = useProjectCreation();
-  const [collapsed, setCollapsed] = useState(false);
+  const isWide = useIsWideEditor();
+  const [userCollapsed, setUserCollapsed] = useState<boolean | null>(null);
+  // Icon rail on tablet widths by default; full labels from lg unless the user toggles.
+  const collapsed = forceExpanded ? false : (userCollapsed ?? !isWide);
+  const showLabels = !collapsed;
 
   return (
     <aside
-      data-collapsed={collapsed}
+      data-collapsed={!showLabels}
       className={cn(
-        "flex shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200",
-        collapsed ? "w-[var(--sidebar-width-collapsed)]" : "w-[var(--sidebar-width)]",
+        "flex h-full shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200",
+        showLabels ? "w-[var(--sidebar-width)]" : "w-[var(--sidebar-width-collapsed)]",
       )}
     >
       <div className="flex h-14 items-center gap-2 border-b border-border px-3">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
           <Clapperboard className="h-4 w-4" aria-hidden />
         </div>
-        {!collapsed ? (
+        {showLabels ? (
           <span className="truncate text-sm font-semibold tracking-tight">{APP_CONFIG.name}</span>
         ) : null}
       </div>
@@ -53,19 +64,22 @@ export function Sidebar() {
           <TooltipTrigger asChild>
             <button
               type="button"
-              onClick={openCreateProject}
+              onClick={() => {
+                openCreateProject();
+                onNavigate?.();
+              }}
               aria-label="New project"
               className={cn(
                 "flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-primary-foreground transition-colors",
-                "bg-primary hover:bg-primary/90",
-                collapsed && "justify-center px-0",
+                "bg-primary hover:bg-primary/90 touch-target",
+                !showLabels && "justify-center px-0",
               )}
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden />
-              {!collapsed ? <span>New Project</span> : null}
+              {showLabels ? <span>New Project</span> : null}
             </button>
           </TooltipTrigger>
-          {collapsed ? <TooltipContent side="right">New Project</TooltipContent> : null}
+          {!showLabels ? <TooltipContent side="right">New Project</TooltipContent> : null}
         </Tooltip>
       </div>
 
@@ -79,19 +93,20 @@ export function Sidebar() {
               href={item.href}
               aria-current={active ? "page" : undefined}
               aria-label={item.label}
+              onClick={() => onNavigate?.()}
               className={cn(
-                "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors touch-target",
                 active
                   ? "bg-primary/10 text-primary"
                   : "text-text-secondary hover:bg-accent hover:text-foreground",
-                collapsed && "justify-center px-0",
+                !showLabels && "justify-center px-0",
               )}
             >
               <Icon className="h-4 w-4 shrink-0" aria-hidden />
-              {!collapsed ? <span className="truncate">{item.label}</span> : null}
+              {showLabels ? <span className="truncate">{item.label}</span> : null}
             </Link>
           );
-          return collapsed ? (
+          return !showLabels ? (
             <Tooltip key={item.href}>
               <TooltipTrigger asChild>{link}</TooltipTrigger>
               <TooltipContent side="right">{item.label}</TooltipContent>
@@ -102,30 +117,32 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="border-t border-border p-2">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={() => setCollapsed((value) => !value)}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-expanded={!collapsed}
-              className={cn(
-                "flex w-full items-center gap-3 rounded-md px-3 py-2 text-xs text-text-muted transition-colors hover:bg-accent hover:text-foreground",
-                collapsed && "justify-center px-0",
-              )}
-            >
-              {collapsed ? (
-                <PanelLeftOpen className="h-4 w-4" aria-hidden />
-              ) : (
-                <PanelLeftClose className="h-4 w-4" aria-hidden />
-              )}
-              {!collapsed ? <span>Collapse</span> : null}
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">{collapsed ? "Expand" : "Collapse"}</TooltipContent>
-        </Tooltip>
-      </div>
+      {!forceExpanded ? (
+        <div className="border-t border-border p-2">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={() => setUserCollapsed(!collapsed)}
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-expanded={!collapsed}
+                className={cn(
+                  "flex w-full items-center gap-3 rounded-md px-3 py-2 text-xs text-text-muted transition-colors hover:bg-accent hover:text-foreground touch-target",
+                  !showLabels && "justify-center px-0",
+                )}
+              >
+                {collapsed ? (
+                  <PanelLeftOpen className="h-4 w-4" aria-hidden />
+                ) : (
+                  <PanelLeftClose className="h-4 w-4" aria-hidden />
+                )}
+                {showLabels ? <span>Collapse</span> : null}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">{collapsed ? "Expand" : "Collapse"}</TooltipContent>
+          </Tooltip>
+        </div>
+      ) : null}
     </aside>
   );
 }

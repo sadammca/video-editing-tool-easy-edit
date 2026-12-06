@@ -22,27 +22,27 @@ import type { StudioProject } from "@/features/projects/types";
 import { useEditor } from "@/features/video-editor/editor-store";
 import { useMediaPreviewUrls } from "@/hooks/use-media-preview-urls";
 import { audioGainAt, evaluateComposition } from "@/lib/composition/evaluation";
-import { stepFrameMs } from "@/lib/composition/time";
+import { formatFrameTimecode, stepFrameMs } from "@/lib/composition/time";
 import {
-  findImageClipAt,
-  findVideoClipAt,
-  sortedClips,
+  BLUR_LEVELS,
+  BLUR_MAX_SIGMA_FRACTION,
+  visualClips,
+} from "@/lib/composition/transitions";
+import {
   updateClip,
 } from "@/lib/composition/timeline";
-import { formatTimecode } from "@/lib/utilities/format";
+import { fitSizeInContainer, zoomedPreviewSize } from "@/lib/preview/fit-size";
+import { cn } from "@/lib/utils";
 import { VideoSectionTrim } from "./video-section-trim";
 import type {
   AudioClip,
   BackgroundSettings,
-  CompositionTransform,
   EvaluatedFrame,
-  EvaluatedImageLayer,
   EvaluatedLogoLayer,
   EvaluatedShapeLayer,
-  EvaluatedVideoLayer,
+  EvaluatedVisualLayer,
   EvaluatedWatermarkLayer,
   FitMode,
-  ImageClip,
   LogoAlignment,
   LogoClip,
   ProjectComposition,
@@ -55,56 +55,20 @@ function objectFit(fit: FitMode): React.CSSProperties["objectFit"] {
   return fit === "contain" ? "contain" : "cover";
 }
 
-function transformStyle(
-  transform: CompositionTransform,
-  extra: { x?: number; y?: number; scale?: number; opacity?: number } = {},
-): React.CSSProperties {
-  const scale = (transform.scale / 100) * (extra.scale ?? 1);
-  return {
-    transform: `translate(${transform.x + (extra.x ?? 0)}%, ${transform.y + (extra.y ?? 0)}%) scale(${scale}) rotate(${transform.rotation}deg) scaleX(${transform.flipX ? -1 : 1}) scaleY(${transform.flipY ? -1 : 1})`,
-    opacity: Math.max(0, Math.min(1, (transform.opacity / 100) * (extra.opacity ?? 1))),
-  };
-}
-
 function collectNeededMediaIds(composition: ProjectComposition, timeMs: number): string[] {
   const ids = new Set<string>();
   if (composition.background.type !== "solid" && composition.background.mediaId) {
     ids.add(composition.background.mediaId);
   }
-  const videoTrack = composition.tracks.find((track) => track.kind === "video");
-  if (videoTrack && videoTrack.visible) {
-    const videos = sortedClips(videoTrack).filter(
-      (clip): clip is VideoClip => clip.type === "video" && clip.visible,
-    );
-    const activeVideo = findVideoClipAt(composition, timeMs);
-    if (activeVideo) {
-      ids.add(activeVideo.clip.mediaId);
-      const idx = videos.findIndex((clip) => clip.id === activeVideo.clip.id);
-      if (idx >= 0 && videos[idx + 1]) {
-        ids.add(videos[idx + 1]!.mediaId);
-      }
-    } else if (videos[0]) {
-      ids.add(videos[0].mediaId);
+  // Playing clips, clips about to start, and clips that may still be held for a transition.
+  const clips = visualClips(composition);
+  for (const clip of clips) {
+    if (timeMs >= clip.startMs - 2_000 && timeMs < clip.startMs + clip.durationMs + 5_000) {
+      ids.add(clip.mediaId);
     }
   }
-  const imageTrack = composition.tracks.find((track) => track.kind === "image");
-  if (imageTrack && imageTrack.visible) {
-    const images = sortedClips(imageTrack).filter(
-      (clip): clip is ImageClip => clip.type === "image",
-    );
-    const active = findImageClipAt(composition, timeMs);
-    if (active) {
-      ids.add(active.clip.mediaId);
-      if (active.previous) {
-        ids.add(active.previous.mediaId);
-      }
-      const idx = images.findIndex((clip) => clip.id === active.clip.id);
-      if (idx >= 0 && images[idx + 1]) {
-        ids.add(images[idx + 1]!.mediaId);
-      }
-    } else if (images[0]) {
-      ids.add(images[0].mediaId);
-    }
+  if (clips.length > 0 && !clips.some((clip) => ids.has(clip.mediaId))) {
+    ids.add(clips[0]!.mediaId);
   }
   for (const track of composition.tracks) {
     if (!track.visible) {
@@ -121,30 +85,79 @@ function collectNeededMediaIds(composition: ProjectComposition, timeMs: number):
   return Array.from(ids);
 }
 
-function VideoLayer({
+/** Seek tolerance (seconds) while paused, so scrubbing lands on the exact frame. */
+const PAUSED_SEEK_EPSILON_SEC = 0.002;
+
+/**
+ * CSS for one animated layer. Every value comes from the evaluated frame (the same channel
+ * expressions the export prints for FFmpeg); nothing here animates on its own.
+ * Transform order matches the export: flip, rotate, scale, translate. The blur filter and
+ * the transition mask apply in the layer's own space, before the transform.
+ */
+function layerStyle(layer: EvaluatedVisualLayer): React.CSSProperties {
+  const { state, mask } = layer;
+  const style: React.CSSProperties = {
+    zIndex: Math.round((layer.z + 4) * 100),
+    transform: `translate(${state.x}%, ${state.y}%) scale(${state.scaleX}, ${state.scaleY}) rotate(${state.rotation}deg) scaleX(${layer.flipX ? -1 : 1}) scaleY(${layer.flipY ? -1 : 1})`,
+    opacity: Math.max(0, Math.min(1, state.opacity)),
+  };
+  if (layer.blurLevel > 0) {
+    style.filter = `blur(${(layer.blurLevel / BLUR_LEVELS) * BLUR_MAX_SIGMA_FRACTION * 100}cqw)`;
+  }
+  if (mask) {
+    const reveal = Math.max(0, Math.min(1, mask.progress));
+    const hidden = (1 - reveal) * 100;
+    if (mask.kind === "wipe") {
+      style.clipPath =
+        mask.direction === "right"
+          ? `inset(0 ${hidden}% 0 0)`
+          : mask.direction === "left"
+            ? `inset(0 0 0 ${hidden}%)`
+            : mask.direction === "down"
+              ? `inset(0 0 ${hidden}% 0)`
+              : `inset(${hidden}% 0 0 0)`;
+    } else {
+      const edge = reveal * 100;
+      const gradient =
+        mask.direction === "close"
+          ? `radial-gradient(circle farthest-corner at 50% 50%, transparent 0%, transparent ${100 - edge}%, black ${100 - edge}%)`
+          : `radial-gradient(circle farthest-corner at 50% 50%, black 0%, black ${edge}%, transparent ${edge}%)`;
+      style.maskImage = gradient;
+      style.WebkitMaskImage = gradient;
+    }
+  }
+  return style;
+}
+
+function LayerVideo({
   layer,
   url,
   isPlaying,
   playbackSpeed,
   onMediaError,
 }: {
-  layer: EvaluatedVideoLayer;
-  url: string | null;
+  layer: EvaluatedVisualLayer;
+  url: string;
   isPlaying: boolean;
   playbackSpeed: number;
   onMediaError?: (message: string) => void;
 }) {
+  const clip = layer.clip as VideoClip;
   const videoRef = useRef<HTMLVideoElement>(null);
   const blurVideoRef = useRef<HTMLVideoElement>(null);
-  const minSec = layer.clip.sourceInMs / 1000;
-  const maxSec = layer.clip.sourceOutMs / 1000;
+  const minSec = clip.sourceInMs / 1000;
+  const maxSec = clip.sourceOutMs / 1000;
   const targetSec = Math.max(minSec, Math.min(maxSec, layer.sourceTimeMs / 1000));
-  const effectiveRate = Math.max(0.25, Math.min(4, playbackSpeed * layer.clip.playbackSpeed));
+  const effectiveRate = Math.max(0.25, Math.min(4, playbackSpeed * clip.playbackSpeed));
+  // A held outgoing clip stays frozen on its last frame and is silent.
+  const playing = isPlaying && !layer.hold;
 
   useEffect(() => {
     const sync = (video: HTMLVideoElement | null, isForeground: boolean) => {
-      if (!video || !url) return;
-      if (Math.abs(video.currentTime - targetSec) > 0.25) {
+      if (!video) return;
+      // While paused (scrubbing / frame stepping) seek exactly; during
+      // playback tolerate drift so the video is not constantly re-seeked.
+      if (Math.abs(video.currentTime - targetSec) > (playing ? 0.25 : PAUSED_SEEK_EPSILON_SEC)) {
         video.currentTime = targetSec;
       }
       video.playbackRate = effectiveRate;
@@ -154,7 +167,7 @@ function VideoLayer({
       } else {
         video.muted = true;
       }
-      if (isPlaying) {
+      if (playing) {
         void video.play().catch(() => undefined);
       } else {
         video.pause();
@@ -162,22 +175,11 @@ function VideoLayer({
     };
     sync(videoRef.current, true);
     sync(blurVideoRef.current, false);
-  }, [effectiveRate, isPlaying, layer.audioGain, targetSec, url]);
-
-  if (!url) {
-    return (
-      <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-xs text-white">
-        Missing video: {layer.clip.label}
-      </div>
-    );
-  }
+  }, [effectiveRate, playing, layer.audioGain, targetSec, url]);
 
   if (layer.blurBackground) {
     return (
-      <div
-        className="absolute inset-0 overflow-hidden"
-        style={{ opacity: Math.max(0, Math.min(1, layer.transform.opacity / 100)) }}
-      >
+      <>
         <video
           ref={blurVideoRef}
           src={url}
@@ -186,67 +188,65 @@ function VideoLayer({
           aria-hidden
           className="absolute inset-0 h-full w-full scale-110 object-cover blur-2xl"
         />
-        <div
-          className="absolute inset-0 overflow-hidden"
-          style={{ ...transformStyle(layer.transform), opacity: 1 }}
-        >
-          <video
-            ref={videoRef}
-            src={url}
-            playsInline
-            onError={() => onMediaError?.(`Failed to decode video "${layer.clip.label}".`)}
-            className="absolute inset-0 h-full w-full object-contain"
-          />
-        </div>
-      </div>
+        <video
+          ref={videoRef}
+          src={url}
+          playsInline
+          onError={() => onMediaError?.(`Failed to decode video "${clip.label}".`)}
+          className="absolute inset-0 h-full w-full object-contain"
+        />
+      </>
     );
   }
-
   return (
-    <div className="absolute inset-0 overflow-hidden" style={transformStyle(layer.transform)}>
-      <video
-        ref={videoRef}
-        src={url}
-        playsInline
-        onError={() => onMediaError?.(`Failed to decode video "${layer.clip.label}".`)}
-        className="absolute inset-0 h-full w-full"
-        style={{ objectFit: objectFit(layer.fit) }}
-      />
-    </div>
+    <video
+      ref={videoRef}
+      src={url}
+      playsInline
+      onError={() => onMediaError?.(`Failed to decode video "${clip.label}".`)}
+      className="absolute inset-0 h-full w-full"
+      style={{ objectFit: objectFit(layer.fit) }}
+    />
   );
 }
 
-function ImageLayer({
+/** One image or video layer of the current frame (playing clips and held outgoing clips). */
+function VisualLayerView({
   layer,
   url,
-  extra,
-  hidden,
+  isPlaying,
+  playbackSpeed,
   onMediaError,
 }: {
-  layer: EvaluatedImageLayer;
+  layer: EvaluatedVisualLayer;
   url: string | null;
-  extra?: { x?: number; y?: number; scale?: number; opacity?: number };
-  hidden?: boolean;
+  isPlaying: boolean;
+  playbackSpeed: number;
   onMediaError?: (message: string) => void;
 }) {
-  if (hidden) {
-    return null;
-  }
+  let content: React.ReactNode;
   if (!url) {
-    return (
-      <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-xs text-white">
-        Missing image: {layer.clip.label}
-      </div>
+    // Missing media is reported by the header warning and the media library badge. A missing
+    // video draws nothing so the layers beneath stay visible.
+    content =
+      layer.kind === "image" ? (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/40 text-xs text-white">
+          Missing image: {layer.clip.label}
+        </div>
+      ) : null;
+  } else if (layer.kind === "video") {
+    content = (
+      <LayerVideo
+        layer={layer}
+        url={url}
+        isPlaying={isPlaying}
+        playbackSpeed={playbackSpeed}
+        onMediaError={onMediaError}
+      />
     );
-  }
-
-  if (layer.blurBackground) {
-    const layerOpacity = Math.max(
-      0,
-      Math.min(1, (layer.transform.opacity / 100) * (extra?.opacity ?? 1)),
-    );
-    return (
-      <div className="absolute inset-0 overflow-hidden" style={{ opacity: layerOpacity }}>
+  } else if (layer.blurBackground) {
+    content = (
+      <>
         <img
           src={url}
           alt=""
@@ -254,24 +254,17 @@ function ImageLayer({
           draggable={false}
           className="absolute inset-0 h-full w-full scale-110 object-cover blur-2xl"
         />
-        <div
-          className="absolute inset-0 overflow-hidden"
-          style={{ ...transformStyle(layer.transform, extra), opacity: 1 }}
-        >
-          <img
-            src={url}
-            alt={layer.clip.label}
-            draggable={false}
-            onError={() => onMediaError?.(`Failed to decode image "${layer.clip.label}".`)}
-            className="absolute inset-0 h-full w-full object-contain"
-          />
-        </div>
-      </div>
+        <img
+          src={url}
+          alt={layer.clip.label}
+          draggable={false}
+          onError={() => onMediaError?.(`Failed to decode image "${layer.clip.label}".`)}
+          className="absolute inset-0 h-full w-full object-contain"
+        />
+      </>
     );
-  }
-
-  return (
-    <div className="absolute inset-0 overflow-hidden" style={transformStyle(layer.transform, extra)}>
+  } else {
+    content = (
       <img
         src={url}
         alt={layer.clip.label}
@@ -280,114 +273,65 @@ function ImageLayer({
         className="absolute inset-0 h-full w-full"
         style={{ objectFit: objectFit(layer.fit) }}
       />
+    );
+  }
+  if (!content) return null;
+  return (
+    <div
+      className="absolute inset-0 overflow-hidden"
+      style={layerStyle(layer)}
+      data-layer-role={layer.role}
+      data-layer-kind={layer.kind}
+      data-clip-id={layer.clip.id}
+    >
+      {content}
     </div>
   );
 }
 
-function TransitionLayers({
+/**
+ * All image and video layers in one stacking context. DOM order is stable (by clip id) and
+ * paint order comes from `z-index`, so a video element is never moved in the DOM while it
+ * plays (moving a media element pauses it).
+ */
+function VisualLayers({
   frame,
   urls,
+  isPlaying,
+  playbackSpeed,
   onMediaError,
 }: {
   frame: EvaluatedFrame;
   urls: Record<string, string>;
+  isPlaying: boolean;
+  playbackSpeed: number;
   onMediaError?: (message: string) => void;
 }) {
-  const transition = frame.transition;
-  if (!frame.image) {
-    return null;
-  }
-  if (!transition || transition.type === "none") {
-    return (
-      <ImageLayer
-        layer={frame.image}
-        url={urls[frame.image.mediaId] ?? null}
-        onMediaError={onMediaError}
-      />
-    );
-  }
-
-  const progress = Math.max(0, Math.min(1, transition.progress));
-  const fromLayer: EvaluatedImageLayer | null =
-    transition.fromClip && transition.fromMediaId
-      ? {
-          clip: transition.fromClip,
-          mediaId: transition.fromMediaId,
-          transform: transition.fromTransform ?? transition.fromClip.transform,
-          fit: transition.fromClip.transform.fit,
-          blurBackground: transition.fromClip.transform.fit === "blur",
-        }
-      : null;
-
-  if (transition.type === "fade" || transition.type === "crossfade") {
-    return (
-      <>
-        {fromLayer ? (
-          <ImageLayer
-            layer={fromLayer}
-            url={urls[fromLayer.mediaId] ?? null}
-            extra={{ opacity: 1 - progress }}
-            onMediaError={onMediaError}
-          />
-        ) : null}
-        <ImageLayer
-          layer={frame.image}
-          url={urls[frame.image.mediaId] ?? null}
-          onMediaError={onMediaError}
-        />
-      </>
-    );
-  }
-
-  if (transition.type === "slide-left" || transition.type === "slide-right") {
-    const direction = transition.type === "slide-left" ? -1 : 1;
-    return (
-      <>
-        {fromLayer ? (
-          <ImageLayer
-            layer={fromLayer}
-            url={urls[fromLayer.mediaId] ?? null}
-            extra={{ x: progress * 100 * direction }}
-            onMediaError={onMediaError}
-          />
-        ) : null}
-        <ImageLayer
-          layer={frame.image}
-          url={urls[frame.image.mediaId] ?? null}
-          extra={{ x: -100 * direction * (1 - progress) }}
-          onMediaError={onMediaError}
-        />
-      </>
-    );
-  }
-
-  if (transition.type === "zoom") {
-    return (
-      <>
-        {fromLayer ? (
-          <ImageLayer
-            layer={fromLayer}
-            url={urls[fromLayer.mediaId] ?? null}
-            extra={{ scale: 1 - progress * 0.2, opacity: 1 - progress }}
-            onMediaError={onMediaError}
-          />
-        ) : null}
-        <ImageLayer
-          layer={frame.image}
-          url={urls[frame.image.mediaId] ?? null}
-          extra={{ scale: 0.8 + progress * 0.2, opacity: fromLayer ? 1 : progress }}
-          onMediaError={onMediaError}
-        />
-      </>
-    );
-  }
-
+  const layers = [...frame.layers].sort((a, b) => a.clip.id.localeCompare(b.clip.id));
   return (
-    <ImageLayer
-      layer={frame.image}
-      url={urls[frame.image.mediaId] ?? null}
-      onMediaError={onMediaError}
-    />
+    <div className="absolute inset-0" style={{ zIndex: 0 }} data-testid="visual-layers">
+      {frame.backdrops.map((backdrop) => (
+        <div
+          key={`backdrop-${backdrop.color}`}
+          className="absolute inset-0"
+          data-testid="transition-backdrop"
+          style={{
+            zIndex: Math.round((backdrop.z + 4) * 100),
+            background: backdrop.color === "white" ? "#ffffff" : "#000000",
+          }}
+        />
+      ))}
+      {layers.map((layer) => (
+        <VisualLayerView
+          key={layer.clip.id}
+          layer={layer}
+          url={urls[layer.mediaId] ?? null}
+          isPlaying={isPlaying}
+          playbackSpeed={playbackSpeed}
+          onMediaError={onMediaError}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -423,7 +367,7 @@ function BackgroundMedia({
         Number.isFinite(video.duration) && video.duration > 0
           ? rawSeconds % video.duration
           : rawSeconds;
-      if (Math.abs(video.currentTime - targetSeconds) > 0.35) {
+      if (Math.abs(video.currentTime - targetSeconds) > (isPlaying ? 0.35 : PAUSED_SEEK_EPSILON_SEC)) {
         video.currentTime = targetSeconds;
       }
       video.playbackRate = playbackSpeed;
@@ -921,7 +865,7 @@ function AudioClipPlayer({
       return;
     }
     const expected = (clip.trimStartMs + Math.max(0, playheadMs - clip.startMs)) / 1000;
-    if (Math.abs(audio.currentTime - expected) > 0.3) {
+    if (Math.abs(audio.currentTime - expected) > (isPlaying ? 0.3 : PAUSED_SEEK_EPSILON_SEC)) {
       audio.currentTime = expected;
     }
     audio.volume = Math.max(0, Math.min(1, gain));
@@ -959,8 +903,51 @@ function PreviewControls({
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [sectionError, setSectionError] = useState<string | null>(null);
   const [sectionTrimOpen, setSectionTrimOpen] = useState(false);
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
+  const viewportRef = useRef<HTMLDivElement>(null);
   const reportMediaError = useCallback((message: string) => {
     setPlaybackError(message);
+  }, []);
+
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const update = () => {
+      const styles = getComputedStyle(element);
+      const padX =
+        (Number.parseFloat(styles.paddingLeft) || 0) +
+        (Number.parseFloat(styles.paddingRight) || 0);
+      const padY =
+        (Number.parseFloat(styles.paddingTop) || 0) +
+        (Number.parseFloat(styles.paddingBottom) || 0);
+      setContainerSize({
+        width: Math.max(0, element.clientWidth - padX),
+        height: Math.max(0, element.clientHeight - padY),
+      });
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const fit = useMemo(
+    () => fitSizeInContainer(containerSize.width, containerSize.height, aspectRatio),
+    [aspectRatio, containerSize.height, containerSize.width],
+  );
+  const zoomed = useMemo(
+    () => zoomedPreviewSize(fit, previewZoom),
+    [fit, previewZoom],
+  );
+
+  const resetFit = useCallback(() => {
+    setPreviewZoom(100);
+    const viewport = viewportRef.current;
+    if (viewport) {
+      viewport.scrollTo({ left: 0, top: 0 });
+    }
   }, []);
 
   const selectedVideo =
@@ -968,6 +955,7 @@ function PreviewControls({
   const selectedVideoMedia = selectedVideo
     ? (project.mediaItems.find((item) => item.id === selectedVideo.mediaId) ?? null)
     : null;
+  const hasSelection = state.selectedClipIds.length > 0;
 
   const errors = useMemo(() => {
     const list: string[] = [];
@@ -983,14 +971,24 @@ function PreviewControls({
 
   return (
     <>
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-background p-4">
+      <div
+        ref={viewportRef}
+        className="flex min-h-0 flex-1 items-start justify-center overflow-auto bg-background p-3 sm:p-4"
+        data-preview-viewport
+      >
         <div
-          className="relative max-h-full w-full max-w-4xl overflow-hidden rounded-lg border border-border bg-black shadow-lg transition-transform"
+          className={cn(
+            "relative shrink-0 overflow-hidden rounded-lg border bg-black shadow-lg",
+            hasSelection ? "border-primary ring-2 ring-primary/60" : "border-border",
+          )}
           style={{
-            aspectRatio: String(aspectRatio),
-            transform: previewZoom === 100 ? undefined : `scale(${previewZoom / 100})`,
-            transformOrigin: "center",
+            width: zoomed.width || undefined,
+            height: zoomed.height || undefined,
+            aspectRatio: zoomed.width ? undefined : String(aspectRatio),
+            maxWidth: zoomed.width ? undefined : "100%",
           }}
+          data-preview-frame
+          data-preview-zoom={previewZoom}
         >
           <PreviewCanvas project={project} onMediaError={reportMediaError} />
           {state.durationMs === 0 ? (
@@ -1012,9 +1010,6 @@ function PreviewControls({
               {errors[0]}
             </div>
           ) : null}
-          <div className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 font-mono text-[11px] text-white">
-            {formatTimecode(state.playheadMs)} / {formatTimecode(state.durationMs)}
-          </div>
         </div>
       </div>
 
@@ -1073,10 +1068,11 @@ function PreviewControls({
         </section>
       ) : null}
 
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-center gap-3 border-t border-border bg-surface-1 px-4 py-2">
+      <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border bg-surface-1 px-2 py-2 sm:gap-3 sm:px-4">
         <Button
           size="icon"
           variant="ghost"
+          className="touch-target"
           onClick={() => dispatch({ type: "SET_PLAYHEAD", playheadMs: 0 })}
           aria-label="Jump to start"
         >
@@ -1085,6 +1081,7 @@ function PreviewControls({
         <Button
           size="icon"
           variant="ghost"
+          className="touch-target"
           onClick={() =>
             dispatch({
               type: "SET_PLAYHEAD",
@@ -1103,6 +1100,7 @@ function PreviewControls({
         <Button
           size="icon"
           variant="secondary"
+          className="touch-target"
           onClick={() => dispatch({ type: "TOGGLE_PLAY" })}
           aria-label={state.isPlaying ? "Pause" : "Play"}
           disabled={state.durationMs === 0}
@@ -1116,6 +1114,7 @@ function PreviewControls({
         <Button
           size="icon"
           variant="ghost"
+          className="touch-target"
           onClick={() =>
             dispatch({
               type: "SET_PLAYHEAD",
@@ -1134,6 +1133,7 @@ function PreviewControls({
         <Button
           size="icon"
           variant="ghost"
+          className="hidden touch-target sm:inline-flex"
           onClick={() =>
             dispatch({ type: "SET_PLAYHEAD", playheadMs: state.durationMs })
           }
@@ -1141,11 +1141,15 @@ function PreviewControls({
         >
           <SkipForward className="h-4 w-4" aria-hidden />
         </Button>
-        <span className="font-mono text-xs text-text-secondary">
-          {formatTimecode(state.playheadMs)} / {formatTimecode(state.durationMs)}
+        <span
+          className="font-mono text-xs text-text-secondary"
+          data-preview-timecode
+        >
+          {formatFrameTimecode(state.playheadMs, state.composition.settings.frameRate)} /{" "}
+          {formatFrameTimecode(state.durationMs, state.composition.settings.frameRate)}
         </span>
         <Slider
-          className="mx-2 w-40"
+          className="mx-1 hidden w-32 sm:mx-2 sm:flex sm:w-40"
           min={0}
           max={Math.max(1, state.durationMs)}
           step={10}
@@ -1155,7 +1159,7 @@ function PreviewControls({
           }
           aria-label="Preview playhead"
         />
-        <label className="flex items-center gap-1 text-[11px] text-text-muted">
+        <label className="hidden items-center gap-1 text-[11px] text-text-muted sm:flex">
           Speed
           <select
             value={state.playbackSpeed}
@@ -1172,10 +1176,10 @@ function PreviewControls({
             ))}
           </select>
         </label>
-        <div className="ml-2 flex items-center gap-2">
-          <ZoomIn className="h-3.5 w-3.5 text-text-muted" aria-hidden />
+        <div className="ml-1 flex items-center gap-2 sm:ml-2">
+          <ZoomIn className="hidden h-3.5 w-3.5 text-text-muted sm:block" aria-hidden />
           <Slider
-            className="w-24"
+            className="w-20 sm:w-24"
             min={50}
             max={150}
             step={5}
@@ -1187,7 +1191,7 @@ function PreviewControls({
             {previewZoom}%
           </span>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => setPreviewZoom(100)}>
+        <Button variant="ghost" size="sm" className="touch-target" onClick={resetFit}>
           <Maximize className="h-3.5 w-3.5" aria-hidden />
           Fit
         </Button>
@@ -1235,8 +1239,15 @@ function PreviewCanvas({
       <div
         className="absolute inset-0"
         style={{
-          background: frame.background.type === "solid" ? frame.background.color : "black",
-          opacity: frame.background.type === "solid" ? frame.background.opacity / 100 : 1,
+          // Without media, always use the solid color — never a hard-coded black plate.
+          background:
+            frame.background.type === "solid" || !frame.background.mediaId
+              ? frame.background.color
+              : "black",
+          opacity:
+            frame.background.type === "solid" || !frame.background.mediaId
+              ? frame.background.opacity / 100
+              : 1,
         }}
       />
       <BackgroundMedia
@@ -1247,21 +1258,13 @@ function PreviewCanvas({
         playbackSpeed={state.playbackSpeed}
         onMediaError={onMediaError}
       />
-      {frame.background.type !== "solid" && frame.background.mediaId && !backgroundUrl ? (
-        <div className="absolute inset-0 flex items-center justify-center text-xs text-white/80">
-          Background media is not available.
-        </div>
-      ) : null}
-      <TransitionLayers frame={frame} urls={media.urls} onMediaError={onMediaError} />
-      {frame.video ? (
-        <VideoLayer
-          layer={frame.video}
-          url={media.urls[frame.video.mediaId] ?? null}
-          isPlaying={state.isPlaying}
-          playbackSpeed={state.playbackSpeed}
-          onMediaError={onMediaError}
-        />
-      ) : null}
+      <VisualLayers
+        frame={frame}
+        urls={media.urls}
+        isPlaying={state.isPlaying}
+        playbackSpeed={state.playbackSpeed}
+        onMediaError={onMediaError}
+      />
       <ShapeLayer frame={frame} />
       <TextLayer frame={frame} />
       {frame.logos.map((logo) => (
@@ -1490,7 +1493,7 @@ export function PreviewStage({
   aspectRatio: number;
 }) {
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-background">
+    <div className="flex min-h-[12rem] min-w-0 flex-1 flex-col bg-background sm:min-h-[16rem]">
       <PreviewControls project={project} aspectRatio={aspectRatio} />
     </div>
   );

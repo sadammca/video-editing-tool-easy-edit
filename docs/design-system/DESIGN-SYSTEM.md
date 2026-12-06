@@ -36,9 +36,13 @@ Semantic colors are never used for decoration only; they always carry meaning.
 | --- | --- |
 | `--sidebar-width` | `15rem` |
 | `--sidebar-width-collapsed` | `4rem` |
-| `--inspector-width` | `18rem` |
+| `--inspector-width` | `16–20rem` by breakpoint (default `18rem`) |
+| `--tools-rail-width` | `10–14rem` by breakpoint |
+| `--media-library-width` | `15–22rem` by breakpoint |
 | `--toolbar-height` | `3.5rem` |
-| `--timeline-height` | `15rem` |
+| `--timeline-height` | `clamp` (~11–22rem by viewport) |
+| `--editor-shell-height` | `100dvh` |
+| `--touch-target-min` | `2.75rem` (coarse pointers) |
 | `--radius` | `0.625rem` |
 | `--z-sticky` | `10` |
 | `--z-overlay` | `40` |
@@ -46,6 +50,9 @@ Semantic colors are never used for decoration only; they always carry meaning.
 | `--z-toast` | `60` |
 | `--duration-fast` | `120ms` |
 | `--duration-normal` | `200ms` |
+
+Utility classes: `.touch-target`, `.safe-pb`, `.editor-shell-height`. See
+`docs/design-system/EDITOR-LAYOUT.md` for the breakpoint matrix.
 
 ## Typography
 

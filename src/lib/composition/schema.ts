@@ -9,12 +9,19 @@ import {
   type CompositionTrack,
   type CompositionTrackKind,
   type CompositionTransform,
+  type AnimationValues,
+  type ClipMotion,
+  type EmphasisAnimationId,
+  type EntranceAnimationId,
+  type ExitAnimationId,
   type ExportSettings,
+  type Keyframe,
   type ImageClip,
   type ProjectComposition,
   type ShapeClip,
   type TextClip,
   type TransitionSettings,
+  type TransitionType,
   type VideoClip,
   type WatermarkClip,
 } from "@/types/composition";
@@ -30,9 +37,22 @@ import {
   toFrameRate,
   toResolution,
 } from "./defaults";
+import {
+  EMPHASIS_ANIMATIONS,
+  ENTRANCE_ANIMATIONS,
+  EXIT_ANIMATIONS,
+  MAX_ANIMATION_MS,
+  MAX_KEYFRAMES_PER_PROPERTY,
+  createDefaultMotion,
+} from "./motion";
+import { directionForType, transitionInfo } from "./transitions";
 import { ensureDefaultTracks, normalizeComposition, roundMs } from "./timeline";
 
 type UnknownRecord = Record<string, unknown>;
+
+const ENTRANCE_IDS: readonly EntranceAnimationId[] = ["none", ...ENTRANCE_ANIMATIONS.map((item) => item.id)];
+const EXIT_IDS: readonly ExitAnimationId[] = ["none", ...EXIT_ANIMATIONS.map((item) => item.id)];
+const EMPHASIS_IDS: readonly EmphasisAnimationId[] = ["none", ...EMPHASIS_ANIMATIONS.map((item) => item.id)];
 
 function record(value: unknown): UnknownRecord {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -126,15 +146,133 @@ function animation(value: unknown): AnimationSettings {
   };
 }
 
+const TRANSITION_TYPES = [
+  "none",
+  "cut",
+  "cross-dissolve",
+  "fade-black",
+  "fade-white",
+  "slide-left",
+  "slide-right",
+  "slide-up",
+  "slide-down",
+  "zoom-in",
+  "zoom-out",
+  "blur",
+  "wipe",
+  "circle-reveal",
+] as const satisfies readonly TransitionType[];
+
+/** Transition ids written by earlier versions, mapped to the closest current type. */
+const LEGACY_TRANSITIONS: Record<string, TransitionType> = {
+  fade: "cross-dissolve",
+  crossfade: "cross-dissolve",
+  zoom: "zoom-in",
+};
+
+const EASINGS = ["linear", "ease-in", "ease-out", "ease-in-out"] as const;
+
 function transition(value: unknown): TransitionSettings {
   const source = record(value);
+  const legacy = typeof source.type === "string" ? LEGACY_TRANSITIONS[source.type] : undefined;
+  const type = legacy ?? oneOf(source.type, TRANSITION_TYPES, DEFAULT_TRANSITION.type);
+  const info = transitionInfo(type);
   return {
-    type: oneOf(
-      source.type,
-      ["none", "fade", "crossfade", "slide-left", "slide-right", "zoom"] as const,
-      DEFAULT_TRANSITION.type,
+    type,
+    durationMs: Math.max(0, Math.round(number(source.durationMs, DEFAULT_TRANSITION.durationMs))),
+    direction: directionForType(
+      type,
+      oneOf(
+        source.direction,
+        ["left", "right", "up", "down", "open", "close"] as const,
+        info.defaultDirection,
+      ),
     ),
-    durationMs: Math.max(0, number(source.durationMs, DEFAULT_TRANSITION.durationMs)),
+    easing: oneOf(source.easing, EASINGS, DEFAULT_TRANSITION.easing),
+  };
+}
+
+function ms(value: unknown, fallback: number, max = MAX_ANIMATION_MS): number {
+  return Math.max(0, Math.min(max, Math.round(number(value, fallback))));
+}
+
+function animationValues(value: unknown, fallback: AnimationValues): AnimationValues {
+  const source = record(value);
+  return {
+    x: number(source.x, fallback.x),
+    y: number(source.y, fallback.y),
+    scale: Math.max(1, number(source.scale, fallback.scale)),
+    rotation: number(source.rotation, fallback.rotation),
+    opacity: Math.max(0, Math.min(100, number(source.opacity, fallback.opacity))),
+  };
+}
+
+const KEYFRAME_IDS = ["x", "y", "scaleX", "scaleY", "rotation", "opacity"] as const;
+
+function parseMotion(value: unknown, clipDurationMs: number): ClipMotion {
+  const source = record(value);
+  const defaults = createDefaultMotion();
+  const entrance = record(source.entrance);
+  const emphasis = record(source.emphasis);
+  const exit = record(source.exit);
+  const custom = record(source.custom);
+
+  const keyframes: Keyframe[] = [];
+  const perProperty = new Map<string, number>();
+  const seen = new Set<string>();
+  if (Array.isArray(source.keyframes)) {
+    for (const entry of source.keyframes) {
+      const item = record(entry);
+      const property = oneOf(item.property, KEYFRAME_IDS, "x");
+      if (typeof item.property !== "string" || !(KEYFRAME_IDS as readonly string[]).includes(item.property)) {
+        continue;
+      }
+      if (typeof item.value !== "number" || !Number.isFinite(item.value)) continue;
+      const count = perProperty.get(property) ?? 0;
+      if (count >= MAX_KEYFRAMES_PER_PROPERTY) continue;
+      perProperty.set(property, count + 1);
+      let id = string(item.id, createId("kf"));
+      if (seen.has(id)) id = createId("kf");
+      seen.add(id);
+      keyframes.push({
+        id,
+        property,
+        timeMs: Math.max(0, Math.min(clipDurationMs, Math.round(number(item.timeMs, 0)))),
+        value: item.value,
+        easing: oneOf(item.easing, EASINGS, "ease-in-out"),
+      });
+    }
+  }
+
+  return {
+    entrance: {
+      preset: oneOf(entrance.preset, ENTRANCE_IDS, "none"),
+      durationMs: ms(entrance.durationMs, defaults.entrance.durationMs),
+      delayMs: ms(entrance.delayMs, 0),
+      easing: oneOf(entrance.easing, EASINGS, defaults.entrance.easing),
+    },
+    emphasis: {
+      preset: oneOf(emphasis.preset, EMPHASIS_IDS, "none"),
+      durationMs: Math.max(100, ms(emphasis.durationMs, defaults.emphasis.durationMs)),
+      delayMs: ms(emphasis.delayMs, 0),
+      easing: oneOf(emphasis.easing, EASINGS, defaults.emphasis.easing),
+      intensity: Math.max(0, Math.min(300, number(emphasis.intensity, 100))),
+    },
+    exit: {
+      preset: oneOf(exit.preset, EXIT_IDS, "none"),
+      durationMs: ms(exit.durationMs, defaults.exit.durationMs),
+      delayMs: ms(exit.delayMs, 0),
+      easing: oneOf(exit.easing, EASINGS, defaults.exit.easing),
+    },
+    custom: {
+      enabled: boolean(custom.enabled, false),
+      durationMs: ms(custom.durationMs, defaults.custom.durationMs),
+      delayMs: ms(custom.delayMs, 0),
+      easing: oneOf(custom.easing, EASINGS, defaults.custom.easing),
+      from: animationValues(custom.from, defaults.custom.from),
+      to: animationValues(custom.to, defaults.custom.to),
+    },
+    keyframes,
   };
 }
 
@@ -189,6 +327,8 @@ function parseClip(
         hasAudioStream: typeof source.hasAudioStream === "boolean" ? source.hasAudioStream : null,
         visible: boolean(source.visible, true),
         transform: transform(source.transform),
+        animation: animation(source.animation),
+        motion: parseMotion(source.motion, Math.max(250, Math.round((sourceOutMs - sourceInMs) / playbackSpeed))),
         transition: transition(source.transition),
       } satisfies VideoClip;
     }
@@ -199,6 +339,7 @@ function parseClip(
         mediaId: string(source.mediaId, ""),
         transform: transform(source.transform),
         animation: animation(source.animation),
+        motion: parseMotion(source.motion, base.durationMs),
         transition: transition(source.transition),
       } satisfies ImageClip;
     case "audio":

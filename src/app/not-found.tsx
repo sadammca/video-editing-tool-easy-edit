@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 
 export default function NotFound() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background p-6 text-center">
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-background p-4 text-center sm:p-6">
       <p className="font-mono text-sm text-muted-foreground">404</p>
       <h1 className="text-2xl font-semibold tracking-tight">Page not found</h1>
       <p className="max-w-md text-sm text-muted-foreground">

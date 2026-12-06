@@ -203,7 +203,7 @@ export function ManagedProjectsBrowser({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-56">
+          <div className="relative w-full min-w-[12rem] sm:w-56">
             <Search
               className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-text-muted"
               aria-hidden

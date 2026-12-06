@@ -58,9 +58,9 @@ test("editor exposes all Phase 05 tools and completes full Image-to-Video workfl
   await page.getByRole("button", { name: "Add to timeline" }).click();
 
   const timeline = page.getByRole("region", { name: "Timeline" });
-  await expect(timeline.getByRole("button", { name: /sample\.png/ })).toBeVisible();
-  await expect(timeline.getByRole("button", { name: /sample-2\.png/ })).toBeVisible();
-  await expect(timeline.getByRole("button", { name: /sample\.wav/ })).toBeVisible();
+  await expect(timeline.getByRole("button", { name: "sample.png", exact: true })).toBeVisible();
+  await expect(timeline.getByRole("button", { name: "sample-2.png", exact: true })).toBeVisible();
+  await expect(timeline.getByRole("button", { name: "sample.wav", exact: true })).toBeVisible();
 
   // Configure Text & Shape overlay
   await tools.getByRole("button", { name: "Text & Overlays" }).click();
@@ -90,7 +90,7 @@ test("editor exposes all Phase 05 tools and completes full Image-to-Video workfl
   await expect(page.getByText(/Saved preset "E2E Watermark"/)).toBeVisible();
 
   // Configure Animation & Transitions on first image
-  await timeline.getByRole("button", { name: /sample\.png/ }).first().click();
+  await timeline.getByRole("button", { name: "sample.png", exact: true }).first().click();
   await tools.getByRole("button", { name: "Animation & Transitions" }).click();
   await expect(page.getByRole("button", { name: "Preview animation" })).toBeVisible();
 
@@ -103,8 +103,8 @@ test("editor exposes all Phase 05 tools and completes full Image-to-Video workfl
   await page.getByRole("button", { name: "Save project" }).click();
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(timeline.getByRole("button", { name: /sample\.png/ }).first()).toBeVisible();
-  await expect(timeline.getByRole("button", { name: /sample-2\.png/ }).first()).toBeVisible();
+  await expect(timeline.getByRole("button", { name: "sample.png", exact: true }).first()).toBeVisible();
+  await expect(timeline.getByRole("button", { name: "sample-2.png", exact: true }).first()).toBeVisible();
   await expect(page.getByLabel("Composition preview").getByText("© Phase 06 Brand")).toBeVisible();
 
   // Open Export dialog -> validates cleanly and offers the in-browser ffmpeg.wasm renderer
@@ -152,7 +152,7 @@ test("rectangles and circles can be dragged, resized and recoloured, including n
   expect(rectAfter.y - rectBefore.y).toBeGreaterThan(40);
 
   // Resize with the corner handle.
-  const handle = page.getByRole("button", { name: /^Resize / });
+  const handle = page.getByLabel("Composition preview").getByRole("button", { name: /^Resize / });
   const handleBox = (await handle.boundingBox())!;
   await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
   await page.mouse.down();
@@ -300,7 +300,7 @@ test("section trim can keep or delete a selected range like Clideo", async ({ pa
   await page.getByRole("region", { name: "Media library" }).getByRole("button", { name: "All" }).click();
   await page.getByRole("button", { name: "Add to timeline" }).click();
 
-  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: /sample\.webm/ }).click();
+  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "sample.webm", exact: true }).click();
 
   const sectionDock = page.getByRole("region", { name: "Preview section trim" });
   await expect(sectionDock).toBeVisible();
@@ -337,7 +337,7 @@ test("visual trim bar and Delete key remove overlays with undo", async ({ page }
 
   const tools = page.getByRole("navigation", { name: "Editor tools" });
   await tools.getByRole("button", { name: "Trim & Duration" }).click();
-  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: /sample\.webm/ }).click();
+  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "sample.webm", exact: true }).click();
 
   const trimBar = page.getByRole("group", { name: "Visual trim bar" });
   await expect(trimBar).toBeVisible();
@@ -362,12 +362,12 @@ test("visual trim bar and Delete key remove overlays with undo", async ({ page }
   await page.getByRole("button", { name: "Add text" }).click();
   await expect(page.getByLabel("Composition preview").getByText("Your title")).toBeVisible();
   // Leave the text field so Delete removes the clip instead of editing characters.
-  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: /Title/ }).click();
+  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "Title", exact: true }).click();
   await page.keyboard.press("Delete");
   await expect(page.getByLabel("Composition preview").getByText("Your title")).toHaveCount(0);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByLabel("Composition preview").getByText("Your title")).toBeVisible();
-  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: /Title/ }).click();
+  await page.getByRole("region", { name: "Timeline" }).getByRole("button", { name: "Title", exact: true }).click();
   await page.keyboard.press("Backspace");
   await expect(page.getByLabel("Composition preview").getByText("Your title")).toHaveCount(0);
 });
@@ -386,7 +386,7 @@ test("imports video, trims start/end, splits, and persists trim across reload", 
   await page.getByRole("button", { name: "Add to timeline" }).click();
 
   const timeline = page.getByRole("region", { name: "Timeline" });
-  await expect(timeline.getByRole("button", { name: /sample\.webm/ })).toBeVisible();
+  await expect(timeline.getByRole("button", { name: "sample.webm", exact: true })).toBeVisible();
 
   await page.getByRole("navigation", { name: "Editor tools" }).getByRole("button", { name: "Trim & Duration" }).click();
   const startInput = page.getByLabel("Exact start timecode");
@@ -398,8 +398,8 @@ test("imports video, trims start/end, splits, and persists trim across reload", 
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
   await page.reload();
 
-  await expect(timeline.getByRole("button", { name: /sample\.webm/ })).toBeVisible();
-  await timeline.getByRole("button", { name: /sample\.webm/ }).click();
+  await expect(timeline.getByRole("button", { name: "sample.webm", exact: true })).toBeVisible();
+  await timeline.getByRole("button", { name: "sample.webm", exact: true }).click();
   await page.getByRole("navigation", { name: "Editor tools" }).getByRole("button", { name: "Trim & Duration" }).click();
   await expect(page.getByLabel("Exact start timecode")).toHaveValue("00:00.500");
 });

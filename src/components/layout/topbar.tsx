@@ -12,12 +12,12 @@ export function Topbar({ title }: { title: string }) {
   const isDesktop = service?.info.isDesktop ?? false;
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-surface-1/60 px-6 backdrop-blur">
-      <h1 className="text-sm font-semibold tracking-tight">{title}</h1>
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <HardDrive className="h-3.5 w-3.5" aria-hidden />
-          <span className="max-w-[22rem] truncate" title={workspace?.rootPath ?? undefined}>
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-1/60 px-3 backdrop-blur sm:px-6 md:border-b">
+      <h1 className="truncate text-sm font-semibold tracking-tight">{title}</h1>
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
+          <HardDrive className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="max-w-[12rem] truncate lg:max-w-[22rem]" title={workspace?.rootPath ?? undefined}>
             {status === "ready" && workspace ? workspace.rootPath : "No workspace selected"}
           </span>
         </div>

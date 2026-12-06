@@ -13,6 +13,8 @@ import type {
 } from "@/types/composition";
 import type { WatermarkKind } from "@/types/watermark";
 import { computeVideoTimelineDurationMs, timelineToSourceMs } from "./time";
+import { cloneMotion, splitMotion } from "./motion";
+import { findPreviousVisualClip, maxTransitionDurationMs, type VisualClip } from "./transitions";
 
 import {
   DEFAULT_ANIMATION,
@@ -21,9 +23,9 @@ import {
   DEFAULT_TRANSFORM,
   DEFAULT_TRANSITION,
   MAX_CLIP_DURATION_MS,
-  MAX_TRANSITION_DURATION_MS,
   MIN_CLIP_DURATION_MS,
   createImageClip,
+  createVideoClipEffects,
   endOfClip,
 } from "./defaults";
 
@@ -43,14 +45,39 @@ export function boundedDuration(value: number): number {
   return clamp(roundMs(value), MIN_CLIP_DURATION_MS, MAX_CLIP_DURATION_MS);
 }
 
+/**
+ * Logo and watermark clips are overlays: they must not invent trailing empty
+ * (black) timeline after the last image/video content.
+ */
+export function isOverlayTrack(kind: CompositionTrack["kind"]): boolean {
+  return kind === "logo" || kind === "watermark";
+}
+
+/** Image/video scenes define the visible program; tails of other tracks must not pad black. */
+export function isSceneTrack(kind: CompositionTrack["kind"]): boolean {
+  return kind === "image" || kind === "video";
+}
+
 export function timelineDurationMs(composition: ProjectComposition): number {
-  let duration = 0;
+  let scenes = 0;
+  let other = 0;
+  let overlays = 0;
   for (const track of composition.tracks) {
     for (const clip of track.clips) {
-      duration = Math.max(duration, endOfClip(clip));
+      const end = endOfClip(clip);
+      if (isSceneTrack(track.kind)) {
+        scenes = Math.max(scenes, end);
+      } else if (isOverlayTrack(track.kind)) {
+        overlays = Math.max(overlays, end);
+      } else {
+        other = Math.max(other, end);
+      }
     }
   }
-  return duration;
+  // Prefer scene length so longer audio/text/logo never invent a black last section.
+  if (scenes > 0) return scenes;
+  if (other > 0) return other;
+  return overlays;
 }
 
 export function clipsForTrack(
@@ -82,29 +109,23 @@ export function sortedClips(track: CompositionTrack): CompositionClip[] {
 function packSequentialTrack(track: CompositionTrack): CompositionTrack {
   const sorted = sortedClips(track);
   let cursor = 0;
-  let previousImage: ImageClip | null = null;
   const clips = sorted.map((clip, index) => {
     const duration = boundedDuration(clip.durationMs);
     const startMs = cursor;
     cursor += duration;
-    const base = { ...clip, startMs, durationMs: duration, layerOrder: index + 1 };
-    if (base.type === "image") {
-      const validated = validateTransitionDuration(base, previousImage);
-      previousImage = validated;
-      return validated;
-    }
-    return base;
+    return { ...clip, startMs, durationMs: duration, layerOrder: index + 1 };
   });
   return { ...track, clips };
 }
 
 /** Normalize clip order and resolve overlaps inside a single track. */
 /**
- * Watermark and shape clips are free-floating overlays that may be on screen
- * together, so their tracks are exempt from the one-after-another sequencing.
+ * Logo, watermark and shape clips are free-floating overlays that may be on
+ * screen together, so their tracks are exempt from one-after-another sequencing
+ * (which would otherwise append a logo after another and pad the export with black).
  */
 export function trackAllowsOverlap(kind: CompositionTrack["kind"]): boolean {
-  return kind === "watermark" || kind === "shape";
+  return kind === "logo" || kind === "watermark" || kind === "shape";
 }
 
 function normalizeTrack(track: CompositionTrack): CompositionTrack {
@@ -118,20 +139,51 @@ function normalizeTrack(track: CompositionTrack): CompositionTrack {
     return { ...track, clips };
   }
   let nextStart = 0;
-  let previousImage: ImageClip | null = null;
   const clips = sorted.map((clip) => {
     const duration = boundedDuration(clip.durationMs);
     const start = Math.max(roundMs(clip.startMs), nextStart);
     nextStart = start + duration;
-    const updated = { ...clip, startMs: start, durationMs: duration };
-    if (updated.type === "image") {
-      const validated = validateTransitionDuration(updated, previousImage);
-      previousImage = validated;
-      return validated;
-    }
-    return updated;
+    return { ...clip, startMs: start, durationMs: duration };
   });
   return { ...track, clips };
+}
+
+function normalizeBackground(
+  background: ProjectComposition["background"],
+): ProjectComposition["background"] {
+  const merged = { ...DEFAULT_BACKGROUND, ...background };
+  // Solid backgrounds never keep a stale media id. Image/video with a null id is
+  // allowed briefly while the user is picking media; preview/export treat that as solid.
+  if (merged.type === "solid") {
+    return { ...merged, mediaId: null };
+  }
+  return merged;
+}
+
+/**
+ * Keep logo/watermark overlays from extending past the last scene (which would
+ * look like a trailing black section on the timeline even when duration ignores them).
+ */
+function clampOverlayClips(
+  tracks: CompositionTrack[],
+  contentMs: number,
+): CompositionTrack[] {
+  if (contentMs <= 0) return tracks;
+  return tracks.map((track) => {
+    if (!isOverlayTrack(track.kind)) return track;
+    const clips = track.clips.map((clip) => {
+      const maxStart = Math.max(0, contentMs - MIN_CLIP_DURATION_MS);
+      const startMs = clamp(roundMs(clip.startMs), 0, maxStart);
+      const durationMs = clamp(
+        boundedDuration(clip.durationMs),
+        MIN_CLIP_DURATION_MS,
+        Math.max(MIN_CLIP_DURATION_MS, contentMs - startMs),
+      );
+      if (startMs === clip.startMs && durationMs === clip.durationMs) return clip;
+      return { ...clip, startMs, durationMs };
+    });
+    return { ...track, clips };
+  });
 }
 
 /**
@@ -141,12 +193,43 @@ function normalizeTrack(track: CompositionTrack): CompositionTrack {
 export function normalizeComposition(
   composition: ProjectComposition,
 ): ProjectComposition {
-  const tracks = composition.tracks.map((track) => normalizeTrack(track));
+  const normalizedTracks = clampTransitions(
+    composition.tracks.map((track) => normalizeTrack(track)),
+  );
+  const sceneMs = timelineDurationMs({ ...composition, tracks: normalizedTracks });
+  const tracks = clampOverlayClips(normalizedTracks, sceneMs);
   return {
     ...composition,
     tracks,
-    background: { ...DEFAULT_BACKGROUND, ...composition.background },
+    background: normalizeBackground(composition.background),
   };
+}
+
+/**
+ * Keep every transition no longer than what the clips on both sides of the cut allow.
+ * Transitions are stored on the incoming clip, so this looks across tracks.
+ */
+function clampTransitions(tracks: CompositionTrack[]): CompositionTrack[] {
+  const visual: VisualClip[] = [];
+  for (const track of tracks) {
+    for (const clip of track.clips) {
+      if (clip.type === "image" || clip.type === "video") visual.push(clip);
+    }
+  }
+  return tracks.map((track) => {
+    if (track.kind !== "image" && track.kind !== "video") return track;
+    let changed = false;
+    const clips = track.clips.map((clip) => {
+      if (clip.type !== "image" && clip.type !== "video") return clip;
+      const previous = findPreviousVisualClip(visual, clip);
+      const max = maxTransitionDurationMs(previous, clip);
+      const durationMs = clamp(roundMs(clip.transition.durationMs), 0, Math.max(0, max));
+      if (durationMs === clip.transition.durationMs) return clip;
+      changed = true;
+      return { ...clip, transition: { ...clip.transition, durationMs } };
+    });
+    return changed ? { ...track, clips } : track;
+  });
 }
 
 function replaceTrack(
@@ -297,7 +380,7 @@ export function addVideoClip(
     hasAudioStream: input.hasAudioStream ?? null,
     visible: true,
     transform: { ...DEFAULT_TRANSFORM },
-    transition: { ...DEFAULT_TRANSITION },
+    ...createVideoClipEffects(),
   };
   return { composition: addClipToComposition(composition, clip), clip };
 }
@@ -338,14 +421,20 @@ export function addAudioClip(
   if (!track) {
     throw new Error("Audio track not found.");
   }
-  const duration = boundedDuration(input.sourceDurationMs ?? DEFAULT_IMAGE_DURATION_MS);
+  // Keep the full source on disk/metadata, but only place as much audio as the
+  // current video/image program needs (e.g. 11s video + 66s music → 11s clip).
+  const sourceMs = input.sourceDurationMs ?? DEFAULT_IMAGE_DURATION_MS;
+  const sceneMs = timelineDurationMs(composition);
+  const startMs = defaultStartForTrack(track);
+  const remainingMs = sceneMs > 0 ? Math.max(MIN_CLIP_DURATION_MS, sceneMs - startMs) : sourceMs;
+  const duration = boundedDuration(sceneMs > 0 ? Math.min(sourceMs, remainingMs) : sourceMs);
   const clip: AudioClip = {
     id: createId("clip-audio"),
     trackId: track.id,
     type: "audio",
     mediaId: input.mediaId,
     label: input.label,
-    startMs: defaultStartForTrack(track),
+    startMs,
     durationMs: duration,
     layerOrder: track.clips.length + 1,
     locked: false,
@@ -366,6 +455,8 @@ export function addLogoClip(
   if (!track) {
     throw new Error("Logo track not found.");
   }
+  // Match content length so a logo never pads the timeline with black frames.
+  const contentMs = timelineDurationMs(composition);
   const clip: LogoClip = {
     id: createId("clip-logo"),
     trackId: track.id,
@@ -373,7 +464,9 @@ export function addLogoClip(
     mediaId: input.mediaId,
     label: input.label,
     startMs: 0,
-    durationMs: boundedDuration(input.durationMs ?? 5_000),
+    durationMs: boundedDuration(
+      input.durationMs ?? (contentMs > 0 ? contentMs : 5_000),
+    ),
     layerOrder: track.clips.length + 1,
     locked: false,
     positionMode: "preset",
@@ -666,9 +759,14 @@ export function duplicateClip(
     ...(original.type === "image" || original.type === "video"
       ? {
           transform: { ...original.transform },
-          ...(original.type === "image"
-            ? { animation: { ...original.animation, custom: { ...original.animation.custom } } }
-            : {}),
+          animation: { ...original.animation, custom: { ...original.animation.custom } },
+          motion: {
+            ...cloneMotion(original.motion),
+            keyframes: original.motion.keyframes.map((keyframe) => ({
+              ...keyframe,
+              id: createId("kf"),
+            })),
+          },
           transition: { ...original.transition },
         }
       : "transform" in original
@@ -722,6 +820,10 @@ export function splitClip(
   const secondDuration = found.clip.durationMs - firstDuration;
   const splitSourceMs =
     found.clip.type === "video" ? timelineToSourceMs(found.clip, splitAt) : 0;
+  const motionSplit =
+    found.clip.type === "image" || found.clip.type === "video"
+      ? splitMotion(found.clip.motion, firstDuration)
+      : null;
   const second = {
     ...found.clip,
     id: createId(`clip-${found.clip.type}`),
@@ -738,7 +840,9 @@ export function splitClip(
             found.clip.playbackSpeed,
           ),
           transform: { ...found.clip.transform },
-          transition: { ...found.clip.transition },
+          animation: { ...found.clip.animation, custom: { ...found.clip.animation.custom } },
+          motion: motionSplit?.second,
+          transition: { ...found.clip.transition, type: "none" as const },
         }
       : {}),
     ...(found.clip.type === "audio"
@@ -751,7 +855,8 @@ export function splitClip(
       ? {
           transform: { ...found.clip.transform },
           animation: { ...found.clip.animation, custom: { ...found.clip.animation.custom } },
-          transition: { ...found.clip.transition },
+          motion: motionSplit?.second,
+          transition: { ...found.clip.transition, type: "none" as const },
         }
       : "transform" in found.clip && found.clip.type !== "video"
         ? { transform: { ...found.clip.transform } }
@@ -772,6 +877,9 @@ export function splitClip(
                   )
                 : firstDuration,
             ...(clip.type === "video" ? { sourceOutMs: splitSourceMs } : {}),
+            ...(motionSplit && (clip.type === "image" || clip.type === "video")
+              ? { motion: motionSplit.first }
+              : {}),
             label: `${clip.label} A`,
           }
         : clip,
@@ -786,11 +894,11 @@ export function splitClip(
   };
 }
 
-export function validateTransitionDuration(
-  clip: ImageClip,
-  previous: ImageClip | null,
-): ImageClip {
-  const max = Math.min(MAX_TRANSITION_DURATION_MS, clip.durationMs, previous?.durationMs ?? clip.durationMs);
+export function validateTransitionDuration<T extends ImageClip | VideoClip>(
+  clip: T,
+  previous: ImageClip | VideoClip | null,
+): T {
+  const max = maxTransitionDurationMs(previous, clip);
   return {
     ...clip,
     transition: {

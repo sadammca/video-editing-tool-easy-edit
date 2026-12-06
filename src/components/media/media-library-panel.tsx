@@ -19,6 +19,7 @@ import {
   Search,
   Trash2,
   Video,
+  BadgeCheck,
 } from "lucide-react";
 
 import { MediaPreviewDialog } from "@/components/media/media-preview-dialog";
@@ -31,7 +32,13 @@ import { useEditor } from "@/features/video-editor/editor-store";
 import type { StudioProject } from "@/features/projects/types";
 import { usePlatform } from "@/hooks/use-platform";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { addAudioClip, addImageClip, addVideoClip } from "@/lib/composition/timeline";
+import { DEFAULT_BACKGROUND } from "@/lib/composition/defaults";
+import {
+  addAudioClip,
+  addImageClip,
+  addLogoClip,
+  addVideoClip,
+} from "@/lib/composition/timeline";
 import { relinkMediaReference } from "@/lib/media/media-relink-service";
 import { importProjectMediaFiles } from "@/lib/media/project-media-import";
 import { MEDIA_ACCEPT_ATTRIBUTE } from "@/lib/media/media-validation-service";
@@ -62,7 +69,13 @@ const AVAILABILITY_LABEL: Record<MediaAvailability, string> = {
   unverified: "Unverified",
 };
 
-export function MediaLibraryPanel({ project }: { project: StudioProject | null }) {
+export function MediaLibraryPanel({
+  project,
+  className,
+}: {
+  project: StudioProject | null;
+  className?: string;
+}) {
   const { service } = usePlatform();
   const { workspace } = useWorkspace();
   const { saveProject } = useProjects();
@@ -220,9 +233,24 @@ export function MediaLibraryPanel({ project }: { project: StudioProject | null }
     setBusy("Removing media references…");
     setError(null);
     try {
+      // A removed file can no longer be used as the project background.
+      const background = editorState.composition.background;
+      const backgroundRemoved =
+        background.type !== "solid" &&
+        background.mediaId !== null &&
+        removeIds.has(background.mediaId);
+      const composition = backgroundRemoved
+        ? {
+            ...editorState.composition,
+            background: { ...background, type: "solid" as const, mediaId: null },
+          }
+        : editorState.composition;
+      if (backgroundRemoved) {
+        updateComposition(() => composition);
+      }
       await saveProject({
         ...project,
-        composition: editorState.composition,
+        composition,
         mediaItems: project.mediaItems.filter((item) => !removeIds.has(item.id)),
       });
       setSelectedIds([]);
@@ -321,10 +349,43 @@ export function MediaLibraryPanel({ project }: { project: StudioProject | null }
     setNotice(`Set ${reference.name} as the project background.`);
   };
 
+  const setAsLogo = (reference: MediaReference) => {
+    const composition = editorState.composition;
+    const track = composition.tracks.find((item) => item.kind === "logo");
+    if (!track) {
+      setError("This project has no logo track.");
+      return;
+    }
+    const outcome = addLogoClip(composition, {
+      mediaId: reference.id,
+      label: reference.name,
+      trackId: track.id,
+    });
+    updateComposition(() => outcome.composition);
+    dispatch({ type: "SELECT_CLIP", trackId: outcome.clip.trackId, clipId: outcome.clip.id });
+    setError(null);
+    setNotice(`Added ${reference.name} as a logo. Adjust it in Logo & Branding.`);
+  };
+
+  const hasMediaBackground =
+    editorState.composition.background.type !== "solid" &&
+    editorState.composition.background.mediaId !== null;
+
+  const removeBackground = () => {
+    updateComposition((current) => ({
+      ...current,
+      background: { ...DEFAULT_BACKGROUND },
+    }));
+    setNotice("Removed project background.");
+  };
+
   return (
     <section
       aria-label="Media library"
-      className="flex w-72 shrink-0 flex-col border-r border-border bg-panel xl:w-80"
+      className={
+        className ??
+        "hidden w-[var(--media-library-width)] shrink-0 flex-col border-r border-border bg-panel lg:flex"
+      }
     >
       <div className="flex h-10 items-center justify-between gap-2 border-b border-border px-3">
         <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
@@ -534,6 +595,23 @@ export function MediaLibraryPanel({ project }: { project: StudioProject | null }
         </p>
       ) : null}
 
+      {hasMediaBackground && !active ? (
+        <div
+          className="flex flex-wrap items-center gap-1 border-t border-border p-2"
+          aria-label="Background actions"
+        >
+          <span className="text-[11px] text-text-muted">Background media is set</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-[11px]"
+            onClick={removeBackground}
+          >
+            Remove background
+          </Button>
+        </div>
+      ) : null}
+
       {active ? (
         <div className="flex flex-wrap items-center gap-1 border-t border-border p-2" aria-label="Selected media actions">
           <Badge
@@ -557,6 +635,21 @@ export function MediaLibraryPanel({ project }: { project: StudioProject | null }
           {active.kind === "image" || active.kind === "video" ? (
             <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setAsBackground(active)}>
               Set background
+            </Button>
+          ) : null}
+          {hasMediaBackground ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-[11px]"
+              onClick={removeBackground}
+            >
+              Remove background
+            </Button>
+          ) : null}
+          {active.kind === "image" ? (
+            <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => setAsLogo(active)}>
+              <BadgeCheck className="h-3 w-3" aria-hidden /> Set as logo
             </Button>
           ) : null}
           <Button

@@ -14,7 +14,12 @@
   --sidebar-width-collapsed: 4rem;
   --inspector-width: 18rem;
   --toolbar-height: 3.5rem;
-  --timeline-height: 15rem;
+  --timeline-height: clamp(15rem, 28dvh, 20rem);
+  --tools-rail-width: 12rem;
+  --media-library-width: 16rem;
+  --editor-shell-height: 100dvh;
+  --touch-target-min: 2.75rem;
+  --safe-area-bottom: env(safe-area-inset-bottom, 0px);
 
   /* Z-index scale */
   --z-base: 0;
@@ -30,6 +35,37 @@
 
   /* Radius base */
   --radius: 0.625rem;
+}
+
+@media (min-width: 1280px) {
+  :root {
+    --tools-rail-width: 14rem;
+    --media-library-width: 20rem;
+    --inspector-width: 18rem;
+  }
+}
+
+@media (min-width: 1920px) {
+  :root {
+    --tools-rail-width: 14rem;
+    --inspector-width: 20rem;
+    --timeline-height: clamp(16rem, 30dvh, 22rem);
+    --media-library-width: 22rem;
+  }
+}
+
+@media (max-width: 1023px) {
+  :root {
+    --tools-rail-width: 10rem;
+    --inspector-width: 16rem;
+    --media-library-width: 15rem;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --timeline-height: clamp(11rem, 32dvh, 14rem);
+  }
 }
 
 @theme {
@@ -144,10 +180,206 @@
   }
 }
 
+/* ---------------------------------------------------------------------------
+ * Export cinematic modal tokens (scoped; keep global palette unchanged)
+ * ------------------------------------------------------------------------- */
+:root {
+  --export-backdrop: #111116;
+  --export-modal: #1c1c25;
+  --export-card: #22222e;
+  --export-primary: #8b5cf6;
+  --export-primary-deep: #6d28d9;
+  --export-border: #30303d;
+  --export-success: #22c55e;
+  --export-warning: #f59e0b;
+  --export-error: #ef4444;
+  --export-text: #f9fafb;
+  --export-text-secondary: #9ca3af;
+  --export-glow: color-mix(in srgb, var(--export-primary) 45%, transparent);
+}
+
 @layer utilities {
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: var(--color-border) transparent;
+  }
+
+  .export-cinematic {
+    --color-panel: var(--export-modal);
+    --color-card: var(--export-card);
+    --color-surface-2: var(--export-card);
+    --color-surface-3: color-mix(in srgb, var(--export-card) 80%, white 6%);
+    --color-border: var(--export-border);
+    --color-primary: var(--export-primary);
+    --color-ring: var(--export-primary);
+    --color-foreground: var(--export-text);
+    --color-text-secondary: var(--export-text-secondary);
+    --color-success: var(--export-success);
+    --color-warning: var(--export-warning);
+    --color-error: var(--export-error);
+    --color-destructive: var(--export-error);
+    background:
+      radial-gradient(ellipse 80% 60% at 20% 30%, var(--export-glow), transparent 55%),
+      var(--export-modal);
+    color: var(--export-text);
+    border-color: var(--export-border);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--export-primary) 18%, transparent),
+      0 24px 64px -16px rgb(0 0 0 / 0.7),
+      0 0 48px -12px var(--export-glow);
+  }
+
+  .export-card {
+    background: color-mix(in srgb, var(--export-card) 88%, transparent);
+    border: 1px solid var(--export-border);
+    border-radius: 0.875rem;
+    backdrop-filter: blur(10px);
+  }
+
+  .export-glow-ring {
+    box-shadow: 0 0 24px -4px var(--export-glow);
+  }
+
+  .export-animate-spin {
+    animation: export-spin 12s linear infinite;
+  }
+  .export-animate-spin-fast {
+    animation: export-spin 6s linear infinite;
+  }
+  .export-animate-strip .export-strip-track {
+    animation: export-strip 2.8s linear infinite;
+  }
+  .export-animate-float {
+    animation: export-float 4.5s ease-in-out infinite;
+  }
+  .export-animate-float-delayed {
+    animation: export-float 4.5s ease-in-out infinite;
+    animation-delay: -1.2s;
+  }
+  .export-animate-float-slow {
+    animation: export-float 5.5s ease-in-out infinite;
+    animation-delay: -2.4s;
+  }
+  .export-animate-clapper {
+    animation: export-clapper-nudge 3.2s ease-in-out infinite;
+  }
+  .export-animate-clap-lid {
+    transform-box: fill-box;
+    transform-origin: 60px 28px;
+    animation: export-clap 2.8s ease-in-out infinite;
+  }
+  .export-animate-download {
+    animation: export-download-bounce 1.4s ease-in-out infinite;
+  }
+  .export-animate-check {
+    stroke-dasharray: 48;
+    stroke-dashoffset: 48;
+    animation: export-check 0.7s ease forwards;
+  }
+  .export-confetti {
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 20% 30%, var(--export-success) 0 2px, transparent 3px),
+      radial-gradient(circle at 70% 25%, var(--export-primary) 0 2px, transparent 3px),
+      radial-gradient(circle at 40% 70%, #a78bfa 0 2px, transparent 3px),
+      radial-gradient(circle at 80% 60%, var(--export-success) 0 1.5px, transparent 2.5px),
+      radial-gradient(circle at 55% 40%, var(--export-text) 0 1.5px, transparent 2.5px);
+  }
+  .export-animate-confetti {
+    animation: export-confetti-fade 1.8s ease-out forwards;
+  }
+
+  @keyframes export-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes export-strip {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+  @keyframes export-float {
+    0%,
+    100% {
+      transform: translateY(0);
+      opacity: 0.45;
+    }
+    50% {
+      transform: translateY(-10px);
+      opacity: 0.9;
+    }
+  }
+  @keyframes export-clapper-nudge {
+    0%,
+    100% {
+      transform: rotateX(0deg) translateY(0);
+    }
+    40% {
+      transform: rotateX(6deg) translateY(-2px);
+    }
+  }
+  @keyframes export-clap {
+    0%,
+    70%,
+    100% {
+      transform: rotate(0deg);
+    }
+    78% {
+      transform: rotate(-12deg);
+    }
+    86% {
+      transform: rotate(0deg);
+    }
+  }
+  @keyframes export-download-bounce {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(4px);
+    }
+  }
+  @keyframes export-check {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes export-confetti-fade {
+    0% {
+      opacity: 0;
+      transform: scale(0.85);
+    }
+    30% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0.35;
+      transform: scale(1.05);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .export-animate-spin,
+    .export-animate-spin-fast,
+    .export-animate-strip .export-strip-track,
+    .export-animate-float,
+    .export-animate-float-delayed,
+    .export-animate-float-slow,
+    .export-animate-clapper,
+    .export-animate-clap-lid,
+    .export-animate-download,
+    .export-animate-check,
+    .export-animate-confetti {
+      animation: none !important;
+    }
+    .export-animate-check {
+      stroke-dashoffset: 0;
+    }
   }
 
   .token-sidebar-width {
@@ -155,5 +387,25 @@
   }
   .token-inspector-width {
     width: var(--inspector-width);
+  }
+
+  .editor-shell-height {
+    height: var(--editor-shell-height);
+  }
+
+  .touch-target {
+    min-height: 2rem;
+    min-width: 2rem;
+  }
+
+  @media (pointer: coarse) {
+    .touch-target {
+      min-height: var(--touch-target-min);
+      min-width: var(--touch-target-min);
+    }
+  }
+
+  .safe-pb {
+    padding-bottom: var(--safe-area-bottom);
   }
 }

@@ -20,7 +20,7 @@ export default function GlobalError({
   }, [error]);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background p-6 text-center">
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-background p-4 text-center sm:p-6">
       <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
         <AlertOctagon className="h-6 w-6" aria-hidden />
       </div>

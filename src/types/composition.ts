@@ -45,11 +45,59 @@ export type AnimationPreset =
 
 export type TransitionType =
   | "none"
-  | "fade"
-  | "crossfade"
+  | "cut"
+  | "cross-dissolve"
+  | "fade-black"
+  | "fade-white"
   | "slide-left"
   | "slide-right"
-  | "zoom";
+  | "slide-up"
+  | "slide-down"
+  | "zoom-in"
+  | "zoom-out"
+  | "blur"
+  | "wipe"
+  | "circle-reveal";
+
+/**
+ * `left`/`right`/`up`/`down` are the direction a wipe edge travels; `open`/`close`
+ * pick whether a circle reveal grows from, or shrinks to, the canvas centre.
+ */
+export type TransitionDirection = "left" | "right" | "up" | "down" | "open" | "close";
+
+export type EntranceAnimationId =
+  | "none"
+  | "fade-in"
+  | "zoom-in"
+  | "zoom-out"
+  | "slide-in-left"
+  | "slide-in-right"
+  | "slide-in-top"
+  | "slide-in-bottom"
+  | "rotate-in"
+  | "bounce-in";
+
+export type ExitAnimationId =
+  | "none"
+  | "fade-out"
+  | "zoom-out"
+  | "slide-out-left"
+  | "slide-out-right"
+  | "slide-out-top"
+  | "slide-out-bottom"
+  | "rotate-out"
+  | "bounce-out";
+
+export type EmphasisAnimationId =
+  | "none"
+  | "pulse"
+  | "shake"
+  | "zoom-pulse"
+  | "rotate"
+  | "floating"
+  | "bounce";
+
+export type KeyframeProperty = "x" | "y" | "scaleX" | "scaleY" | "rotation" | "opacity";
 
 export type LogoAlignment =
   | "top-left"
@@ -113,9 +161,73 @@ export interface AnimationSettings {
   custom: CustomPanZoom;
 }
 
+/**
+ * Transition into this clip from the clip that ends where it starts. The
+ * outgoing clip holds its last frame while the transition runs, so the timeline
+ * length (and audio sync) never changes.
+ */
 export interface TransitionSettings {
   type: TransitionType;
   durationMs: number;
+  direction: TransitionDirection;
+  easing: EasingId;
+}
+
+/** An entrance or exit animation. Exit `delayMs` ends the animation that long before the clip end. */
+export interface TimedAnimation<Id extends string> {
+  preset: Id;
+  durationMs: number;
+  delayMs: number;
+  easing: EasingId;
+}
+
+/** One loop of an emphasis animation lasts `durationMs`; loops repeat until the clip ends. */
+export interface EmphasisAnimation extends TimedAnimation<EmphasisAnimationId> {
+  /** Strength as a percentage; 100 is the preset's natural size. */
+  intensity: number;
+}
+
+/**
+ * Offsets applied on top of the clip transform: `x`/`y` are percent of the canvas,
+ * `scale` and `opacity` are percentage multipliers (100 = unchanged), `rotation` is degrees.
+ */
+export interface AnimationValues {
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  opacity: number;
+}
+
+export interface CustomAnimation {
+  enabled: boolean;
+  durationMs: number;
+  delayMs: number;
+  easing: EasingId;
+  from: AnimationValues;
+  to: AnimationValues;
+}
+
+/**
+ * A keyframe sets `property` to an absolute `value` at `timeMs` after the clip
+ * start. `easing` shapes the segment from this keyframe to the next one of the
+ * same property. Units: x/y percent of canvas, scaleX/scaleY and opacity
+ * percent, rotation degrees.
+ */
+export interface Keyframe {
+  id: string;
+  property: KeyframeProperty;
+  timeMs: number;
+  value: number;
+  easing: EasingId;
+}
+
+export interface ClipMotion {
+  entrance: TimedAnimation<EntranceAnimationId>;
+  emphasis: EmphasisAnimation;
+  exit: TimedAnimation<ExitAnimationId>;
+  custom: CustomAnimation;
+  keyframes: Keyframe[];
 }
 
 interface BaseClip {
@@ -135,7 +247,10 @@ export interface ImageClip extends BaseClip {
   type: "image";
   mediaId: string;
   transform: CompositionTransform;
+  /** Camera move (Ken Burns / pan) over the clip. */
   animation: AnimationSettings;
+  /** Entrance, emphasis, exit, custom animation and keyframes. */
+  motion: ClipMotion;
   transition: TransitionSettings;
 }
 
@@ -159,6 +274,8 @@ export interface VideoClip extends BaseClip {
   hasAudioStream: boolean | null;
   visible: boolean;
   transform: CompositionTransform;
+  animation: AnimationSettings;
+  motion: ClipMotion;
   transition: TransitionSettings;
 }
 
@@ -354,18 +471,75 @@ export interface EvaluatedAudioClip {
 
 export interface EvaluatedTransition {
   type: TransitionType;
+  /** Eased progress, 0 at the start of the transition and 1 at the end. */
   progress: number;
-  fromClip: ImageClip | null;
+  direction: TransitionDirection;
+  fromClip: ImageClip | VideoClip | null;
   fromMediaId: string | null;
   fromTransform: CompositionTransform | null;
+}
+
+/**
+ * Animated transform of one layer. `x`/`y` are percent of the canvas, `scaleX`/`scaleY`
+ * are multipliers (1 = natural size), `rotation` is degrees and `opacity` is 0-1.
+ */
+export interface LayerState {
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: number;
+  opacity: number;
+}
+
+/** Spatial reveal applied to a layer in its own (pre-transform) space. */
+export type LayerMask =
+  | { kind: "wipe"; direction: "left" | "right" | "up" | "down"; progress: number }
+  | { kind: "circle"; direction: "open" | "close"; progress: number };
+
+/** One image or video drawn at the current time, in draw order. */
+export interface EvaluatedVisualLayer {
+  key: string;
+  clip: ImageClip | VideoClip;
+  kind: "image" | "video";
+  mediaId: string;
+  role: "main" | "outgoing";
+  /** True while an outgoing clip is frozen on its last frame during a transition. */
+  hold: boolean;
+  /** Milliseconds since the clip started (clamped to the clip length while held). */
+  localTimeMs: number;
+  /** Current timestamp inside the source video in milliseconds (video only). */
+  sourceTimeMs: number;
+  audioGain: number;
+  state: LayerState;
+  /** Quantised blur level, 0 (sharp) to `BLUR_LEVELS`. */
+  blurLevel: number;
+  mask: LayerMask | null;
+  flipX: boolean;
+  flipY: boolean;
+  fit: FitMode;
+  blurBackground: boolean;
+  z: number;
+}
+
+/** Solid colour drawn under the transitioning clips (fade to black / white). */
+export interface EvaluatedBackdrop {
+  color: "black" | "white";
+  z: number;
 }
 
 export interface EvaluatedFrame {
   timeMs: number;
   durationMs: number;
   background: BackgroundSettings;
+  /** Active image and video layers in draw order (bottom first). */
+  layers: EvaluatedVisualLayer[];
+  backdrops: EvaluatedBackdrop[];
+  /** The main video layer, if one is active (read-only convenience view of `layers`). */
   video: EvaluatedVideoLayer | null;
+  /** The main image layer, if one is active (read-only convenience view of `layers`). */
   image: EvaluatedImageLayer | null;
+  /** The transition currently running into the main image/video layer, if any. */
   transition: EvaluatedTransition | null;
   text: EvaluatedTextLayer[];
   shapes: EvaluatedShapeLayer[];

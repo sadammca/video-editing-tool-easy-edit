@@ -20,6 +20,7 @@ import {
   addLogoClip,
   addShapeClip,
   addTextClip,
+  addVideoClip,
   duplicateClip,
   moveClip,
   removeClip,
@@ -30,6 +31,7 @@ import {
   timelineDurationMs,
   updateClip,
 } from "@/lib/composition/timeline";
+import { createTransition } from "@/lib/composition/transitions";
 import { validateComposition } from "@/lib/composition/validation";
 import type { ShapeClip } from "@/types/composition";
 
@@ -111,7 +113,7 @@ describe("composition timeline operations", () => {
 
     // Set a 2500ms transition on img2, which exceeds previous clip duration (1000ms) -> normalized to 1000ms
     comp = updateClip(comp, img2.clip.id, {
-      transition: { type: "crossfade", durationMs: 2500 },
+      transition: { ...createTransition("cross-dissolve", 2500) },
     });
     const updatedImg2 = comp.tracks[0]!.clips.find((c) => c.id === img2.clip.id);
     expect(updatedImg2?.type === "image" && updatedImg2.transition.durationMs).toBe(1000);
@@ -120,6 +122,96 @@ describe("composition timeline operations", () => {
     const txt = addTextClip(comp, { trackId: "track-text", startMs: 0, durationMs: 1500 });
     comp = moveClip(txt.composition, txt.clip.id, 2000);
     expect(comp.tracks.find((t) => t.kind === "text")!.clips[0]!.startMs).toBe(2000);
+  });
+
+  it("keeps logos as overlays so they never pad the timeline with black", () => {
+    let comp = createTestComposition();
+    const scene = addImageClip(comp, {
+      mediaId: "img-1",
+      label: "Scene",
+      trackId: "track-images",
+      durationMs: 4000,
+    });
+    comp = scene.composition;
+    expect(timelineDurationMs(comp)).toBe(4000);
+
+    const first = addLogoClip(comp, {
+      mediaId: "logo-1",
+      label: "Brand",
+      trackId: "track-logos",
+    });
+    comp = first.composition;
+    expect(first.clip.startMs).toBe(0);
+    expect(first.clip.durationMs).toBe(4000);
+    expect(timelineDurationMs(comp)).toBe(4000);
+
+    // A second logo stacks on top instead of appending after the first.
+    const second = addLogoClip(comp, {
+      mediaId: "logo-2",
+      label: "Mark",
+      trackId: "track-logos",
+    });
+    comp = second.composition;
+    const logos = comp.tracks.find((track) => track.kind === "logo")!.clips;
+    expect(logos).toHaveLength(2);
+    expect(logos.every((clip) => clip.startMs === 0)).toBe(true);
+    expect(timelineDurationMs(comp)).toBe(4000);
+
+    // Overlong logo durations are clamped to the last scene so export never pads black.
+    comp = resizeClip(comp, first.clip.id, 20_000);
+    const clamped = comp.tracks.find((track) => track.kind === "logo")!.clips.find(
+      (clip) => clip.id === first.clip.id,
+    )!;
+    expect(clamped.durationMs).toBe(4000);
+    expect(timelineDurationMs(comp)).toBe(4000);
+
+    // Longer audio is clipped to the scene length so the timeline does not show
+    // unused source (e.g. 4s video + 12s music → 4s audio clip).
+    const audio = addAudioClip(comp, {
+      mediaId: "aud-1",
+      label: "Music",
+      trackId: "track-audio",
+      sourceDurationMs: 12_000,
+    });
+    comp = audio.composition;
+    expect(audio.clip.durationMs).toBe(4000);
+    expect(audio.clip.sourceDurationMs).toBe(12_000);
+    expect(audio.clip.trimStartMs).toBe(0);
+    expect(timelineDurationMs(comp)).toBe(4000);
+  });
+
+  it("keeps full audio length when there is no video or image scene yet", () => {
+    let comp = createTestComposition();
+    const audio = addAudioClip(comp, {
+      mediaId: "aud-1",
+      label: "Music",
+      trackId: "track-audio",
+      sourceDurationMs: 66_000,
+    });
+    comp = audio.composition;
+    expect(audio.clip.durationMs).toBe(66_000);
+    expect(timelineDurationMs(comp)).toBe(66_000);
+  });
+
+  it("imports only as much audio as the existing video duration", () => {
+    let comp = createTestComposition();
+    comp = addVideoClip(comp, {
+      mediaId: "vid-1",
+      label: "Clip",
+      trackId: "track-videos",
+      sourceDurationMs: 11_000,
+    }).composition;
+    expect(timelineDurationMs(comp)).toBe(11_000);
+
+    const audio = addAudioClip(comp, {
+      mediaId: "aud-1",
+      label: "Bed",
+      trackId: "track-audio",
+      sourceDurationMs: 66_000,
+    });
+    expect(audio.clip.durationMs).toBe(11_000);
+    expect(audio.clip.sourceDurationMs).toBe(66_000);
+    expect(timelineDurationMs(audio.composition)).toBe(11_000);
   });
 });
 
@@ -232,7 +324,7 @@ describe("composition evaluation, overlays, audio fades, and validation", () => 
       durationMs: 2000,
     });
     comp = updateClip(img2.composition, img2.clip.id, {
-      transition: { type: "crossfade", durationMs: 1000 },
+      transition: createTransition("cross-dissolve", 1000),
     });
 
     const logo = addLogoClip(comp, {
@@ -282,10 +374,10 @@ describe("composition evaluation, overlays, audio fades, and validation", () => 
     expect(f1.shapes).toHaveLength(1);
     expect(f1.audio[0]?.gain).toBeCloseTo(0.5, 2);
 
-    // At 2500ms: Scene 2 mid-crossfade, logo visible, audio fade-out check at 3500ms
+    // At 2500ms: Scene 2 mid cross-dissolve, logo visible, audio fade-out check at 3500ms
     const f2 = evaluateComposition(comp, 2500);
     expect(f2.image?.mediaId).toBe("img-2");
-    expect(f2.transition?.type).toBe("crossfade");
+    expect(f2.transition?.type).toBe("cross-dissolve");
     expect(f2.transition?.progress).toBeCloseTo(0.5, 2);
     expect(f2.logos).toHaveLength(1);
 

@@ -12,8 +12,10 @@ import { RecoveryDialog } from "@/features/projects/project-dialogs";
 import { useProjects } from "@/features/projects/projects-provider";
 import type { StudioProject } from "@/features/projects/types";
 import { EditorProvider, useEditor } from "@/features/video-editor/editor-store";
+import { getToolDefinition } from "@/features/video-editor/tools";
 import { useEditorShortcuts } from "@/features/video-editor/use-editor-shortcuts";
 import { WorkspaceGate } from "@/features/workspace/workspace-gate";
+import { useIsDesktopEditor, useIsWideEditor } from "@/hooks/use-media-query";
 import { usePlatform } from "@/hooks/use-platform";
 import {
   detectMissingProjectMedia,
@@ -22,6 +24,7 @@ import {
 } from "@/lib/projects";
 import type { ProjectComposition } from "@/types/composition";
 
+import { EditorSheet } from "./editor-sheet";
 import { EditorToolbar } from "./editor-toolbar";
 import { LeftToolsPanel } from "./left-tools-panel";
 import { MissingMediaDialog } from "./missing-media-dialog";
@@ -40,16 +43,20 @@ function EditorLayout({
   const { service } = usePlatform();
   const { state, dispatch } = useEditor();
   useEditorShortcuts();
+  const isWide = useIsWideEditor();
+  const isTabletOrUp = useIsDesktopEditor();
   const [detectedMissing, setDetectedMissing] = useState<MissingMediaItemReport[]>([]);
   const [missingOpen, setMissingOpen] = useState(false);
   const [recoveryDismissed, setRecoveryDismissed] = useState(false);
   const [recoveryDialogRequested, setRecoveryDialogRequested] = useState(false);
+  const [mobileSheet, setMobileSheet] = useState<"tools" | "media" | null>(null);
 
   const missingItems = project.mediaItems.length > 0 ? detectedMissing : [];
   const shouldPromptRecovery = Boolean(
     recovery?.available && recovery.valid && recovery.newerThanSaved && !recoveryDismissed,
   );
   const recoveryOpen = recoveryDialogRequested || shouldPromptRecovery;
+  const tool = getToolDefinition(state.tool);
 
   useEffect(() => {
     if (!service || project.mediaItems.length === 0) {
@@ -70,12 +77,21 @@ function EditorLayout({
     };
   }, [project.mediaItems, service, state.composition]);
 
+  useEffect(() => {
+    const openMissing = () => setMissingOpen(true);
+    window.addEventListener("video-studio:open-missing-media", openMissing);
+    return () => window.removeEventListener("video-studio:open-missing-media", openMissing);
+  }, []);
+
   const aspectRatio =
     ASPECT_RATIO_OPTIONS.find((option) => option.id === project.aspectRatio)?.ratio ?? 16 / 9;
   const resolution = { width: project.width, height: project.height };
+  const showInlineMedia = isWide && state.tool === "media";
+  const sheetPlacement = isTabletOrUp ? "right" : "bottom";
+  const activeSheet = isWide ? null : mobileSheet;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background">
+    <div className="editor-shell-height flex flex-col overflow-hidden bg-background">
       <EditorToolbar
         projectName={project.name}
         project={project}
@@ -85,15 +101,46 @@ function EditorLayout({
         onOpenRecovery={() => setRecoveryDialogRequested(true)}
       />
       <WorkspaceGate>
-        <main className="flex min-h-0 flex-1">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
           <h1 className="sr-only">Video editor workspace</h1>
-          <LeftToolsPanel />
-          {state.tool === "media" ? <MediaLibraryPanel project={project} /> : null}
+          <LeftToolsPanel orientation="vertical" />
+          {showInlineMedia ? <MediaLibraryPanel project={project} /> : null}
           <PreviewStage project={project} aspectRatio={aspectRatio} />
           <PropertiesPanel project={project} resolution={resolution} />
         </main>
         <Timeline mediaItems={project.mediaItems} />
+        {!isWide ? (
+          <LeftToolsPanel
+            orientation="horizontal"
+            onToolSelected={(toolId) => {
+              setMobileSheet(toolId === "media" ? "media" : "tools");
+            }}
+          />
+        ) : null}
       </WorkspaceGate>
+
+      <EditorSheet
+        open={activeSheet === "tools"}
+        title={tool.label}
+        onClose={() => setMobileSheet(null)}
+        placement={sheetPlacement}
+      >
+        <PropertiesPanel
+          project={project}
+          resolution={resolution}
+          forceExpanded
+          hideChrome
+          className="flex w-full flex-col"
+        />
+      </EditorSheet>
+      <EditorSheet
+        open={activeSheet === "media"}
+        title="Media library"
+        onClose={() => setMobileSheet(null)}
+        placement={sheetPlacement}
+      >
+        <MediaLibraryPanel project={project} className="flex w-full flex-col" />
+      </EditorSheet>
 
       <MissingMediaDialog
         project={project}
@@ -192,7 +239,7 @@ export function EditorShell({ projectId }: { projectId: string }) {
 
   if ((loading || (project && !hydrated)) && !openError) {
     return (
-      <div className="flex h-screen items-center justify-center gap-2 text-sm text-text-muted">
+      <div className="editor-shell-height flex items-center justify-center gap-2 text-sm text-text-muted">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
         Loading project…
       </div>
@@ -201,8 +248,8 @@ export function EditorShell({ projectId }: { projectId: string }) {
 
   if (!project || openError) {
     return (
-      <div className="flex h-screen items-center justify-center p-6">
-        <div className="max-w-md space-y-4 rounded-lg border border-border bg-panel p-6 text-center">
+      <div className="editor-shell-height flex items-center justify-center p-4 sm:p-6">
+        <div className="max-w-md space-y-4 rounded-lg border border-border bg-panel p-4 text-center sm:p-6">
           <AlertTriangle className="mx-auto h-6 w-6 text-warning" aria-hidden />
           <div>
             <h1 className="text-lg font-semibold">Project not found</h1>

@@ -29,6 +29,16 @@ describe("editor shortcut guards", () => {
     expect(isEditingTarget(null)).toBe(false);
   });
 
+  it("does not treat the timeline ruler as an editing target", () => {
+    const ruler = document.createElement("div");
+    ruler.setAttribute("role", "slider");
+    ruler.setAttribute("data-playhead-ruler", "");
+    const child = document.createElement("span");
+    ruler.appendChild(child);
+    expect(isEditingTarget(ruler)).toBe(false);
+    expect(isEditingTarget(child)).toBe(false);
+  });
+
   it("detects open dialogs in a document fragment", () => {
     const root = document.createElement("div");
     expect(isDialogOpen(root)).toBe(false);

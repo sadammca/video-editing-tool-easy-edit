@@ -19,6 +19,7 @@ const eslintConfig = [
       "src-tauri/gen/**",
       "next-env.d.ts",
       "public/ffmpeg/**",
+      "public/ffmpeg-mt/**",
     ],
   },
   ...coreWebVitals,

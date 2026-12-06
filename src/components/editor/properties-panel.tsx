@@ -9,7 +9,6 @@ import {
   ChevronRight,
   Copy,
   ImagePlus,
-  Layers,
   Minus,
   Play,
   Plus,
@@ -30,6 +29,7 @@ import { useProjects } from "@/features/projects/projects-provider";
 import type { StudioProject } from "@/features/projects/types";
 import { useEditor } from "@/features/video-editor/editor-store";
 import { getToolDefinition } from "@/features/video-editor/tools";
+import { useIsXlEditor } from "@/hooks/use-media-query";
 import { usePlatform } from "@/hooks/use-platform";
 import { useWorkspace } from "@/hooks/use-workspace";
 import {
@@ -81,9 +81,9 @@ import type {
   TextAlign,
   TextClip,
   TextWeight,
-  TransitionType,
 } from "@/types/composition";
 
+import { MotionInspector } from "./motion-inspector";
 import { VideoTrimInspector } from "./video-trim-inspector";
 import {
   ColorField,
@@ -106,15 +106,6 @@ const ANIMATION_OPTIONS = ANIMATION_PRESETS.map((preset) => ({
       ? preset.label
       : `${preset.group} · ${preset.label}`,
 }));
-
-const TRANSITIONS: readonly { value: TransitionType; label: string }[] = [
-  { value: "none", label: "None" },
-  { value: "fade", label: "Fade" },
-  { value: "crossfade", label: "Crossfade" },
-  { value: "slide-left", label: "Slide left" },
-  { value: "slide-right", label: "Slide right" },
-  { value: "zoom", label: "Zoom" },
-];
 
 const LOGO_ALIGNMENTS: readonly { value: LogoAlignment; label: string }[] = [
   { value: "top-left", label: "Top left" },
@@ -488,73 +479,6 @@ function AnimationControlsSection({
   );
 }
 
-function TransitionControlsSection({
-  clip,
-  previousClip,
-  onUpdateClip,
-  onPreviewTransition,
-}: {
-  clip: ImageClip;
-  previousClip: ImageClip | null;
-  onUpdateClip: (patch: Partial<ImageClip>, coalesceKey?: string) => void;
-  onPreviewTransition: () => void;
-}) {
-  const maxDurationMs = Math.min(
-    5000,
-    clip.durationMs,
-    previousClip ? previousClip.durationMs : clip.durationMs,
-  );
-  const clampedDuration = Math.min(clip.transition.durationMs, maxDurationMs);
-
-  return (
-    <div className="space-y-3 rounded-md border border-border p-2">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-        Transition in
-      </p>
-      <SelectField
-        label="Transition type"
-        value={clip.transition.type}
-        options={TRANSITIONS}
-        onChange={(type) =>
-          onUpdateClip({
-            transition: {
-              type,
-              durationMs:
-                type === "none"
-                  ? clip.transition.durationMs
-                  : Math.min(Math.max(250, clip.transition.durationMs), maxDurationMs),
-            },
-          })
-        }
-      />
-      <SliderField
-        label="Transition duration"
-        value={clampedDuration}
-        min={0}
-        max={Math.max(0, maxDurationMs)}
-        step={50}
-        suffix="ms"
-        onChange={(durationMs) =>
-          onUpdateClip(
-            { transition: { ...clip.transition, durationMs } },
-            `trans-${clip.id}-duration`,
-          )
-        }
-      />
-      {previousClip && previousClip.durationMs < clip.durationMs ? (
-        <p className="text-[10px] text-text-muted">
-          Max {maxDurationMs}ms (limited by previous clip duration).
-        </p>
-      ) : null}
-      {clip.transition.type !== "none" ? (
-        <Button size="sm" variant="outline" onClick={onPreviewTransition}>
-          <Play className="h-3.5 w-3.5" aria-hidden /> Preview transition
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
 function ClipActions({ clip }: { clip: CompositionClip }) {
   const { composition, updateComposition, dispatch } = useCompositionEditor();
   const clipIndex =
@@ -633,15 +557,6 @@ function ClipActions({ clip }: { clip: CompositionClip }) {
   );
 }
 
-function previousImageClipFor(
-  composition: ProjectComposition,
-  clip: ImageClip,
-): ImageClip | null {
-  const images = imageClips(composition);
-  const idx = images.findIndex((item) => item.id === clip.id);
-  return idx > 0 ? (images[idx - 1] ?? null) : null;
-}
-
 function ImageInspector({ project }: { project: StudioProject }) {
   const { composition, updateComposition, dispatch, selectedClip } =
     useCompositionEditor();
@@ -651,7 +566,7 @@ function ImageInspector({ project }: { project: StudioProject }) {
     return (
       <div className="space-y-3">
         {noSelection(
-          "Select an image clip on the timeline to edit its transform, animation and transition.",
+          "Select an image clip on the timeline to edit its transform and camera animation.",
         )}
         <Button
           size="sm"
@@ -692,7 +607,6 @@ function ImageInspector({ project }: { project: StudioProject }) {
     patch: Partial<CompositionTransform>,
     coalesceKey?: string,
   ) => update({ transform: { ...clip.transform, ...patch } }, coalesceKey);
-  const previousClip = previousImageClipFor(composition, clip);
 
   return (
     <div className="space-y-4">
@@ -729,18 +643,9 @@ function ImageInspector({ project }: { project: StudioProject }) {
         onUpdateClip={update}
         onPreview={() => dispatch({ type: "PLAY", playheadMs: clip.startMs })}
       />
-
-      <TransitionControlsSection
-        clip={clip}
-        previousClip={previousClip}
-        onUpdateClip={update}
-        onPreviewTransition={() =>
-          dispatch({
-            type: "PLAY",
-            playheadMs: Math.max(0, clip.startMs - 400),
-          })
-        }
-      />
+      <p className="text-[10px] text-text-muted">
+        Entrance, exit, keyframes and clip transitions live in Animation &amp; Transitions.
+      </p>
 
       <ClipActions clip={clip} />
     </div>
@@ -832,12 +737,10 @@ function LogoInspector({ project }: { project: StudioProject }) {
   const addLogoForMedia = (mediaId: string, label: string) => {
     const track = findTrackByKind(composition, "logo");
     if (!track) return;
-    const timelineTotal = timelineDurationMs(composition);
     const outcome = addLogoClip(composition, {
       mediaId,
       label,
       trackId: track.id,
-      durationMs: timelineTotal > 0 ? timelineTotal : 5_000,
     });
     updateComposition(() => outcome.composition);
     dispatch({
@@ -847,7 +750,8 @@ function LogoInspector({ project }: { project: StudioProject }) {
     });
   };
 
-  const totalTimeline = Math.max(30_000, timelineDurationMs(composition));
+  // Cap to content length so the duration slider cannot invent trailing black.
+  const totalTimeline = Math.max(1_000, timelineDurationMs(composition));
 
   return (
     <div className="space-y-4">
@@ -1674,6 +1578,7 @@ function AudioInspector({ project }: { project: StudioProject }) {
 function BackgroundInspector({ project }: { project: StudioProject }) {
   const { composition, updateComposition } = useCompositionEditor();
   const background = composition.background;
+  const hasMediaBackground = background.type !== "solid" && background.mediaId !== null;
   const update = (patch: Partial<typeof background>, coalesceKey?: string) =>
     updateComposition(
       (next) => ({
@@ -1682,6 +1587,11 @@ function BackgroundInspector({ project }: { project: StudioProject }) {
       }),
       coalesceKey,
     );
+  const removeBackground = () =>
+    updateComposition((next) => ({
+      ...next,
+      background: { ...DEFAULT_BACKGROUND },
+    }));
 
   return (
     <div className="space-y-4">
@@ -1693,9 +1603,13 @@ function BackgroundInspector({ project }: { project: StudioProject }) {
           { value: "image", label: "Background image" },
           { value: "video", label: "Background video" },
         ]}
-        onChange={(type) =>
-          update({ type, mediaId: type === "solid" ? null : background.mediaId })
-        }
+        onChange={(type) => {
+          if (type === "solid") {
+            removeBackground();
+            return;
+          }
+          update({ type, mediaId: background.type === type ? background.mediaId : null });
+        }}
       />
       {background.type === "solid" ? (
         <InspectorField label="Color" htmlFor="background-color">
@@ -1714,7 +1628,14 @@ function BackgroundInspector({ project }: { project: StudioProject }) {
             project={project}
             kind={background.type === "video" ? "video" : "image"}
             value={background.mediaId}
-            onChange={(mediaId) => update({ mediaId })}
+            onChange={(mediaId) => {
+              // Clearing the media choice fully removes the background media.
+              if (!mediaId) {
+                removeBackground();
+                return;
+              }
+              update({ mediaId });
+            }}
             label={background.type === "video" ? "Background video" : "Background image"}
           />
           <DirectImportButton
@@ -1779,82 +1700,16 @@ function BackgroundInspector({ project }: { project: StudioProject }) {
         suffix="px"
         onChange={(blur) => update({ blur }, "bg-blur")}
       />
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() =>
-          updateComposition((next) => ({
-            ...next,
-            background: { ...DEFAULT_BACKGROUND },
-          }))
-        }
-      >
-        <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Reset background
+      <Button size="sm" variant="outline" onClick={removeBackground}>
+        <RotateCcw className="h-3.5 w-3.5" aria-hidden />{" "}
+        {hasMediaBackground ? "Remove background" : "Reset background"}
       </Button>
     </div>
   );
 }
 
 function EffectsInspector() {
-  const { composition, updateComposition, selectedClip, dispatch } =
-    useCompositionEditor();
-  const clip = selectedClip?.type === "image" ? (selectedClip as ImageClip) : null;
-  if (!clip) {
-    return (
-      <div className="space-y-3">
-        {noSelection("Select an image clip to edit its animation and transition.")}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            const track = findTrackByKind(composition, "image");
-            if (!track || track.clips.length === 0) return;
-            const first = track.clips[0];
-            if (first)
-              dispatch({
-                type: "SELECT_CLIP",
-                trackId: track.id,
-                clipId: first.id,
-              });
-          }}
-        >
-          <Layers className="h-3.5 w-3.5" aria-hidden /> Select first image
-        </Button>
-      </div>
-    );
-  }
-  const update = (patch: Partial<ImageClip>, coalesceKey?: string) =>
-    updateComposition(
-      (next) => updateClip<ImageClip>(next, clip.id, patch),
-      coalesceKey,
-    );
-  const previousClip = previousImageClipFor(composition, clip);
-
-  return (
-    <div className="space-y-4">
-      <ReadonlyField label="Animating" value={clip.label} />
-      <AnimationControlsSection
-        clip={clip}
-        onUpdateClip={update}
-        onPreview={() => dispatch({ type: "PLAY", playheadMs: clip.startMs })}
-      />
-      <TransitionControlsSection
-        clip={clip}
-        previousClip={previousClip}
-        onUpdateClip={update}
-        onPreviewTransition={() =>
-          dispatch({
-            type: "PLAY",
-            playheadMs: Math.max(0, clip.startMs - 400),
-          })
-        }
-      />
-      <p className="text-[10px] text-text-muted">
-        Animation values are evaluated from the composition at the current time.
-        Preview and export share this model.
-      </p>
-    </div>
-  );
+  return <MotionInspector />;
 }
 
 function ExportInspector({ project }: { project: StudioProject }) {
@@ -1997,46 +1852,60 @@ function ToolInspectorContent({ project }: { project: StudioProject }) {
 export function PropertiesPanel({
   project,
   resolution,
+  forceExpanded = false,
+  hideChrome = false,
+  className,
 }: {
   project: StudioProject;
   resolution: { width: number; height: number };
+  /** When true, ignore the collapsed rail (used inside mobile sheets). */
+  forceExpanded?: boolean;
+  /** Hide the collapse header (sheet already provides a title). */
+  hideChrome?: boolean;
+  className?: string;
 }) {
   const { state } = useEditor();
-  const [collapsed, setCollapsed] = useState(false);
+  const isXl = useIsXlEditor();
+  const [userCollapsed, setUserCollapsed] = useState<boolean | null>(null);
   const tool = getToolDefinition(state.tool);
+  // Expand by default from xl (1280px); stay collapsed around 1024px unless toggled.
+  const isCollapsed = forceExpanded ? false : (userCollapsed ?? !isXl);
 
   return (
     <aside
       aria-label="Properties inspector"
       className={
-        collapsed
-          ? "flex w-10 shrink-0 flex-col border-l border-border bg-sidebar"
-          : "flex w-[var(--inspector-width)] shrink-0 flex-col border-l border-border bg-sidebar"
+        className ??
+        (isCollapsed
+          ? "hidden w-10 shrink-0 flex-col border-l border-border bg-sidebar lg:flex"
+          : "hidden w-[var(--inspector-width)] shrink-0 flex-col border-l border-border bg-sidebar lg:flex")
       }
     >
-      <div className="flex h-10 items-center justify-between border-b border-border px-2">
-        {!collapsed ? (
-          <span className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
-            {tool.label}
-          </span>
-        ) : null}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7"
-          onClick={() => setCollapsed((value) => !value)}
-          aria-label={collapsed ? "Expand inspector" : "Collapse inspector"}
-          aria-expanded={!collapsed}
-        >
-          {collapsed ? (
-            <ChevronLeft className="h-4 w-4" aria-hidden />
-          ) : (
-            <ChevronRight className="h-4 w-4" aria-hidden />
-          )}
-        </Button>
-      </div>
-      {!collapsed ? (
+      {!hideChrome ? (
+        <div className="flex h-10 items-center justify-between border-b border-border px-2">
+          {!isCollapsed ? (
+            <span className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
+              {tool.label}
+            </span>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 touch-target"
+            onClick={() => setUserCollapsed(!isCollapsed)}
+            aria-label={isCollapsed ? "Expand inspector" : "Collapse inspector"}
+            aria-expanded={!isCollapsed}
+          >
+            {isCollapsed ? (
+              <ChevronLeft className="h-4 w-4" aria-hidden />
+            ) : (
+              <ChevronRight className="h-4 w-4" aria-hidden />
+            )}
+          </Button>
+        </div>
+      ) : null}
+      {!isCollapsed ? (
         <div className="scrollbar-thin flex-1 overflow-y-auto p-3">
           <div className="mb-3 flex items-center justify-between text-[10px] text-text-muted">
             <span>Canvas</span>

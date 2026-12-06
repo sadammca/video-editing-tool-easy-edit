@@ -6,7 +6,9 @@ import type {
   ImageClip,
 } from "@/types/composition";
 
-import { clamp } from "./timeline";
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
 
 export interface AnimationPresetOption {
   value: AnimationPreset;

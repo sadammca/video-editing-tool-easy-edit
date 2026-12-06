@@ -16,6 +16,7 @@ import {
   addTextClip,
   updateClip,
 } from "@/lib/composition/timeline";
+import { createTransition } from "@/lib/composition/transitions";
 import type { MediaService } from "@/types";
 import type { LogoClip, ShapeClip } from "@/types/composition";
 import type { ExportProgress, ExportService } from "@/types/export";
@@ -40,7 +41,7 @@ function buildFullComposition() {
     durationMs: 3000,
   });
   comp = updateClip(i2.composition, i2.clip.id, {
-    transition: { type: "crossfade", durationMs: 500 },
+    transition: createTransition("cross-dissolve", 500),
   });
   comp = addLogoClip(comp, {
     mediaId: "logo-1",
@@ -102,7 +103,9 @@ describe("export render plan and workflow", () => {
       });
 
     const preset = planFor(base);
-    expect(preset.filterComplex).toMatch(/overlay=\d+:\d+:enable=/);
+    expect(preset.filterComplex).toMatch(/format=rgba,scale=\d+:-1/);
+    expect(preset.filterComplex).toMatch(/overlay=\d+:\d+:eof_action=pass:enable=/);
+    expect(preset.durationMs).toBe(6000);
 
     const custom = planFor(
       updateClip(base, logo.id, {
@@ -115,7 +118,7 @@ describe("export render plan and workflow", () => {
       base.exportSettings.resolution,
     );
     expect(custom.filterComplex).toContain(
-      `overlay=${Math.round(width * 0.7)}-w/2:${Math.round(height * 0.4)}-h/2:enable=`,
+      `overlay=${Math.round(width * 0.7)}-w/2:${Math.round(height * 0.4)}-h/2:eof_action=pass:enable=`,
     );
   });
 
@@ -188,8 +191,8 @@ describe("export render plan and workflow", () => {
       expect(plan.ffmpegArgs).toContain("-progress");
       expect(plan.ffmpegArgs).toContain("pipe:1");
       expect(plan.ffmpegArgs[plan.ffmpegArgs.length - 1]).toBe(`/workspace/Exports/out.${format}`);
-      expect(plan.filterComplex).toContain("xfade=transition=fade");
-      expect(plan.filterComplex).toContain("zoompan=");
+      expect(plan.filterComplex).toContain("overlay=0:0:eof_action=pass");
+      expect(plan.filterComplex).toMatch(/scale=[\d.]+\*|\*[\d.]+/);
       expect(plan.filterComplex).toContain("drawtext=");
       expect(plan.filterComplex).toContain(":expansion=none");
       expect(plan.filterComplex).toContain("drawbox=");
@@ -205,10 +208,10 @@ describe("export render plan and workflow", () => {
     ).toThrow(/Invalid export output path/);
   });
 
-  it("keeps the video stream running for the whole timeline and never uses a sub-frame xfade", () => {
+  it("keeps the video stream running for the whole timeline without shortest overlays", () => {
     // Regression (Phase 10 QA): `overlay=shortest=1` cut multi-image video to the
-    // scene length, and a 1 ms xfade for "none" transitions made FFmpeg drop the
-    // incoming scene. Verified against ffmpeg.wasm 5.1.4 frame/pixel sampling.
+    // first scene. Visual layers composite with eof_action=pass and enable windows.
+    // Long audio must not invent a trailing black section after the last scene.
     let comp = createTestComposition();
     comp = addImageClip(comp, { mediaId: "img-1", label: "A", trackId: "track-images", durationMs: 4000 })
       .composition;
@@ -229,11 +232,12 @@ describe("export render plan and workflow", () => {
       ],
       outputPath: "out.mp4",
     });
+    expect(plan.durationMs).toBe(8000);
     expect(plan.filterComplex).not.toContain("shortest=1");
-    expect(plan.filterComplex).toContain("overlay=0:0:eof_action=pass[v_scenes]");
-    const xfade = /xfade=transition=\w+:duration=([\d.]+):offset=([\d.]+)/.exec(plan.filterComplex);
-    expect(xfade).not.toBeNull();
-    expect(Number(xfade![1])).toBeGreaterThanOrEqual(1 / plan.frameRate - 0.001);
+    expect(plan.filterComplex).toContain("overlay=0:0:eof_action=pass");
+    expect(plan.filterComplex).toContain("between(t,0.000,4.000)");
+    expect(plan.filterComplex).toContain("between(t,4.000,8.000)");
+    expect(plan.filterComplex).toContain("apad=whole_dur=8.000");
   });
 
   it("detects live missing media during export preflight", async () => {
