@@ -29,6 +29,8 @@ interface ScrubOptions {
   fps: number;
   durationMs: number;
   playheadMs: number;
+  /** Sticky track-label column width (responsive). */
+  labelWidthPx: number;
   dispatch: Dispatch<EditorAction>;
 }
 
@@ -106,8 +108,8 @@ export function usePlayheadScrub(options: ScrubOptions) {
       if (!view) {
         return null;
       }
-      const { pixelsPerSecond, fps, durationMs } = latest.current;
-      const x = clientXToTimelineX(clientX, view.viewport) - grabOffsetPx;
+      const { pixelsPerSecond, fps, durationMs, labelWidthPx } = latest.current;
+      const x = clientXToTimelineX(clientX, view.viewport, labelWidthPx) - grabOffsetPx;
       const snapped = snapMsToFrame(timelineXToMs(x, pixelsPerSecond), fps);
       return Math.max(0, Math.min(durationMs, snapped));
     },
@@ -153,7 +155,9 @@ export function usePlayheadScrub(options: ScrubOptions) {
       if (view) {
         if (active.moved) {
           const dtSeconds = Math.min(64, Math.max(0, now - active.lastFrameTime)) / 1000;
-          const velocity = autoScrollVelocity(active.clientX, view.viewport);
+          const velocity = autoScrollVelocity(active.clientX, view.viewport, {
+            labelWidthPx: latest.current.labelWidthPx,
+          });
           if (velocity !== 0) {
             const travel = velocity * dtSeconds + active.scrollRemainder;
             const whole = Math.trunc(travel);
@@ -196,12 +200,12 @@ export function usePlayheadScrub(options: ScrubOptions) {
       // Stops compatibility mouse events (and with them text selection).
       event.preventDefault();
 
-      const { pixelsPerSecond, playheadMs } = latest.current;
+      const { pixelsPerSecond, playheadMs, labelWidthPx } = latest.current;
       const grabbed =
         event.target instanceof Element &&
         event.target.closest("[data-playhead-grab]") !== null;
       const grabOffsetPx = grabbed
-        ? clientXToTimelineX(event.clientX, view.viewport) -
+        ? clientXToTimelineX(event.clientX, view.viewport, labelWidthPx) -
           msToTimelineX(playheadMs, pixelsPerSecond)
         : 0;
 

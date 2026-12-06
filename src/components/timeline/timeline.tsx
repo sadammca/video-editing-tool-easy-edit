@@ -44,11 +44,15 @@ import {
   splitClip,
 } from "@/lib/composition/timeline";
 import { formatFrameTimecode } from "@/lib/composition/time";
-import { TIMELINE_LABEL_WIDTH_PX } from "@/lib/timeline/constants";
+import {
+  TIMELINE_LABEL_WIDTH_MOBILE_PX,
+  TIMELINE_LABEL_WIDTH_PX,
+} from "@/lib/timeline/constants";
 import { followPlayheadScrollLeft, playheadKeyToAction } from "@/lib/timeline/playhead";
 import { buildRulerTicks } from "@/lib/timeline/ruler-ticks";
 import { formatTimecode } from "@/lib/utilities/format";
 import { cn } from "@/lib/utils";
+import { useIsDesktopEditor } from "@/hooks/use-media-query";
 import type { MediaReference } from "@/types";
 import type {
   CompositionClip,
@@ -99,6 +103,8 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
   const { state, dispatch, updateComposition } = useEditor();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const isDesktop = useIsDesktopEditor();
+  const labelWidthPx = isDesktop ? TIMELINE_LABEL_WIDTH_PX : TIMELINE_LABEL_WIDTH_MOBILE_PX;
   const mediaById = useMemo(
     () => new Map(mediaItems.map((item) => [item.id, item])),
     [mediaItems],
@@ -125,11 +131,12 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
     fps,
     durationMs: state.durationMs,
     playheadMs: state.playheadMs,
+    labelWidthPx,
     dispatch,
   });
   // Animate seeks, but never while dragging (no lag) or during playback.
   const smoothSeek = !scrubbing && !state.isPlaying;
-  const playheadX = TIMELINE_LABEL_WIDTH_PX + playheadLeft;
+  const playheadX = labelWidthPx + playheadLeft;
   const playheadTimecode = formatFrameTimecode(state.playheadMs, fps);
   // Set when a press started on empty track space, so a click that merely
   // ends there after a clip drag does not seek.
@@ -144,6 +151,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
     }
     const next = followPlayheadScrollLeft({
       playheadX: playheadLeft,
+      labelWidthPx,
       scrollLeft: element.scrollLeft,
       clientWidth: element.clientWidth,
       maxScrollLeft: element.scrollWidth - element.clientWidth,
@@ -151,7 +159,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
     if (next !== null) {
       element.scrollLeft = next;
     }
-  }, [playheadLeft, scrubbing]);
+  }, [playheadLeft, scrubbing, labelWidthPx]);
 
   const ticks = useMemo(
     () => buildRulerTicks(durationSeconds, pixelsPerSecond),
@@ -164,7 +172,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
         <div
           key={`${tick.major ? "m" : "i"}-${tick.second}`}
           className="absolute bottom-0 flex flex-col items-start"
-          style={{ left: TIMELINE_LABEL_WIDTH_PX + tick.second * pixelsPerSecond }}
+          style={{ left: labelWidthPx + tick.second * pixelsPerSecond }}
         >
           {tick.major ? (
             <span className="pl-1 text-[10px] text-text-muted">
@@ -176,7 +184,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
           <span className={cn("w-px bg-border", tick.major ? "h-2" : "h-1.5 opacity-60")} />
         </div>
       )),
-    [fps, pixelsPerSecond, ticks],
+    [fps, labelWidthPx, pixelsPerSecond, ticks],
   );
 
   const selected = state.composition.tracks
@@ -300,120 +308,173 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
       aria-label="Timeline"
       className="flex h-[var(--timeline-height)] shrink-0 flex-col border-t border-border bg-sidebar"
     >
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-2 sm:px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-            Timeline
-          </span>
-          <span
-            className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-primary"
-            title="Playhead position (minutes:seconds:frames)"
-            data-timeline-timecode
-          >
-            {playheadTimecode}
-          </span>
-          <span
-            className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-text-muted"
-            data-timeline-duration
-          >
-            {formatTimecode(state.durationMs)}
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 touch-target px-2"
-            disabled={!selected}
-            onClick={splitSelected}
-            aria-label="Split selected clip at playhead"
-          >
-            <Scissors className="h-3.5 w-3.5" aria-hidden />
-            <span className="hidden sm:inline">Split</span>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 touch-target px-2"
-            disabled={!selected}
-            onClick={() => {
-              if (!selected) return;
-              const outcome = duplicateClip(composition, selected.id);
-              updateComposition(() => outcome.composition);
-              if (outcome.clip) {
-                dispatch({
-                  type: "SELECT_CLIP",
-                  trackId: outcome.clip.trackId,
-                  clipId: outcome.clip.id,
-                });
-              }
-            }}
-            aria-label="Duplicate selected clip"
-          >
-            <Copy className="h-3.5 w-3.5" aria-hidden />
-            <span className="hidden sm:inline">Duplicate</span>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 touch-target px-2"
-            disabled={selectedCount === 0}
-            onClick={() => {
-              if (selectedCount === 0) return;
-              updateComposition((current) =>
-                selectedCount > 1
-                  ? removeClips(current, state.selectedClipIds)
-                  : selected
-                    ? removeClip(current, selected.id)
-                    : current,
-              );
-              dispatch({ type: "CLEAR_CLIP_SELECTION" });
-            }}
-            aria-label="Delete selected clip"
-            title="Delete (Del / Backspace)"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden />
-            <span className="hidden sm:inline">
-              Delete{selectedCount > 1 ? ` (${selectedCount})` : ""}
+      <div
+        className={cn(
+          "shrink-0 border-b border-border px-2 sm:px-3",
+          isDesktop
+            ? "flex h-10 items-center justify-between gap-2"
+            : "flex flex-col gap-1 py-1.5",
+        )}
+        data-timeline-chrome
+      >
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+              Timeline
             </span>
-          </Button>
-          <span className="mx-1 hidden h-4 w-px bg-border sm:block" />
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 touch-target"
-            onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom - 0.25 })}
-            aria-label="Zoom out timeline"
-          >
-            <Minus className="h-3.5 w-3.5" aria-hidden />
-          </Button>
-          <span className="w-10 text-center font-mono text-[11px] text-text-muted">
-            {Math.round(state.timelineZoom * 100)}%
-          </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 touch-target"
-            onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom + 0.25 })}
-            aria-label="Zoom in timeline"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="hidden h-7 w-7 touch-target sm:inline-flex"
-            onClick={() => dispatch({ type: "SET_ZOOM", zoom: 1 })}
-            aria-label="Reset timeline zoom"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-          </Button>
+            {/* Playhead timecode already lives in the preview transport on phones. */}
+            <span
+              className="hidden rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-primary md:inline"
+              title="Playhead position (minutes:seconds:frames)"
+              data-timeline-timecode
+            >
+              {playheadTimecode}
+            </span>
+            <span
+              className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-text-muted"
+              data-timeline-duration
+            >
+              {formatTimecode(state.durationMs)}
+            </span>
+          </div>
+          {!isDesktop ? (
+            <div className="flex shrink-0 items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom - 0.25 })}
+                aria-label="Zoom out timeline"
+              >
+                <Minus className="h-3.5 w-3.5" aria-hidden />
+              </Button>
+              <span className="w-9 text-center font-mono text-[10px] text-text-muted">
+                {Math.round(state.timelineZoom * 100)}%
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom + 0.25 })}
+                aria-label="Zoom in timeline"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden />
+              </Button>
+            </div>
+          ) : null}
+        </div>
+        <div
+          className={cn(
+            "flex items-center gap-1",
+            !isDesktop && "justify-between border-t border-border/60 pt-1",
+          )}
+        >
+          <div className="flex items-center gap-0.5 sm:gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-8 px-2", isDesktop && "touch-target h-7")}
+              disabled={!selected}
+              onClick={splitSelected}
+              aria-label="Split selected clip at playhead"
+            >
+              <Scissors className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden sm:inline">Split</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-8 px-2", isDesktop && "touch-target h-7")}
+              disabled={!selected}
+              onClick={() => {
+                if (!selected) return;
+                const outcome = duplicateClip(composition, selected.id);
+                updateComposition(() => outcome.composition);
+                if (outcome.clip) {
+                  dispatch({
+                    type: "SELECT_CLIP",
+                    trackId: outcome.clip.trackId,
+                    clipId: outcome.clip.id,
+                  });
+                }
+              }}
+              aria-label="Duplicate selected clip"
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden sm:inline">Duplicate</span>
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={cn("h-8 px-2", isDesktop && "touch-target h-7")}
+              disabled={selectedCount === 0}
+              onClick={() => {
+                if (selectedCount === 0) return;
+                updateComposition((current) =>
+                  selectedCount > 1
+                    ? removeClips(current, state.selectedClipIds)
+                    : selected
+                      ? removeClip(current, selected.id)
+                      : current,
+                );
+                dispatch({ type: "CLEAR_CLIP_SELECTION" });
+              }}
+              aria-label="Delete selected clip"
+              title="Delete (Del / Backspace)"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden sm:inline">
+                Delete{selectedCount > 1 ? ` (${selectedCount})` : ""}
+              </span>
+            </Button>
+          </div>
+          {isDesktop ? (
+            <div className="flex items-center gap-1">
+              <span className="mx-1 h-4 w-px bg-border" />
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 touch-target"
+                onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom - 0.25 })}
+                aria-label="Zoom out timeline"
+              >
+                <Minus className="h-3.5 w-3.5" aria-hidden />
+              </Button>
+              <span className="w-10 text-center font-mono text-[11px] text-text-muted">
+                {Math.round(state.timelineZoom * 100)}%
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 touch-target"
+                onClick={() => dispatch({ type: "SET_ZOOM", zoom: state.timelineZoom + 0.25 })}
+                aria-label="Zoom in timeline"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 touch-target"
+                onClick={() => dispatch({ type: "SET_ZOOM", zoom: 1 })}
+                aria-label="Reset timeline zoom"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+              </Button>
+            </div>
+          ) : (
+            <span className="truncate px-1 text-[10px] text-text-muted">
+              {selectedCount > 0
+                ? `${selectedCount} selected`
+                : "Select a clip to edit"}
+            </span>
+          )}
         </div>
       </div>
 
       <div ref={scrollRef} className="scrollbar-thin relative flex-1 overflow-auto touch-pan-x">
         <div
-          style={{ width: contentWidth + TIMELINE_LABEL_WIDTH_PX }}
+          style={{ width: contentWidth + labelWidthPx }}
           className="relative min-w-full"
         >
           <div
@@ -426,7 +487,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
             aria-valuetext={playheadTimecode}
             tabIndex={0}
             className="sticky top-0 z-[var(--z-sticky)] flex h-7 cursor-pointer touch-none select-none items-end border-b border-border bg-surface-1"
-            style={{ paddingLeft: TIMELINE_LABEL_WIDTH_PX }}
+            style={{ paddingLeft: labelWidthPx }}
             data-playhead-ruler
             {...scrubBind}
             onKeyDown={(event) => {
@@ -462,22 +523,27 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                   )}
                 >
                   <div
-                    className="sticky left-0 z-[var(--z-sticky)] flex h-full shrink-0 items-center justify-between gap-1 border-r border-border bg-sidebar px-2"
-                    style={{ width: TIMELINE_LABEL_WIDTH_PX }}
+                    className={cn(
+                      "sticky left-0 z-[var(--z-sticky)] flex h-full shrink-0 items-center border-r border-border bg-sidebar",
+                      isDesktop ? "justify-between gap-1 px-2" : "justify-center gap-0.5 px-1",
+                    )}
+                    style={{ width: labelWidthPx }}
                   >
                     <button
                       type="button"
                       onClick={() => dispatch({ type: "SELECT_TRACK", trackId: track.id })}
                       className={cn(
-                        "flex min-w-0 items-center gap-1.5 truncate text-left text-[11px] font-medium",
+                        "flex min-w-0 items-center truncate text-left text-[11px] font-medium",
+                        isDesktop ? "gap-1.5" : "max-w-[2rem] gap-0",
                         trackSelected ? "text-primary" : "text-text-secondary",
                       )}
                       aria-pressed={trackSelected}
+                      title={track.name}
                     >
                       <TrackIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      <span className="truncate">{track.name}</span>
+                      <span className={cn("truncate", !isDesktop && "sr-only")}>{track.name}</span>
                     </button>
-                    <div className="flex items-center gap-0.5">
+                    <div className={cn("flex items-center", isDesktop ? "gap-0.5" : "gap-0")}>
                       <button
                         type="button"
                         onClick={() =>
@@ -490,7 +556,10 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                         }
                         aria-label={`${track.visible ? "Hide" : "Show"} ${track.name} track`}
                         aria-pressed={!track.visible}
-                        className="touch-target rounded p-0.5 text-text-muted hover:text-foreground"
+                        className={cn(
+                          "rounded p-0.5 text-text-muted hover:text-foreground",
+                          isDesktop && "touch-target",
+                        )}
                       >
                         {track.visible ? (
                           <Eye className="h-3.5 w-3.5" aria-hidden />
@@ -510,7 +579,10 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
                         }
                         aria-label={`${track.locked ? "Unlock" : "Lock"} ${track.name} track`}
                         aria-pressed={track.locked}
-                        className="touch-target rounded p-0.5 text-text-muted hover:text-foreground"
+                        className={cn(
+                          "rounded p-0.5 text-text-muted hover:text-foreground",
+                          isDesktop && "touch-target",
+                        )}
                       >
                         {track.locked ? (
                           <Lock className="h-3.5 w-3.5" aria-hidden />
@@ -787,7 +859,7 @@ export function Timeline({ mediaItems = [] }: { mediaItems?: MediaReference[] })
             {state.durationMs === 0 ? (
               <div
                 className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-text-muted"
-                style={{ paddingLeft: TIMELINE_LABEL_WIDTH_PX }}
+                style={{ paddingLeft: labelWidthPx }}
               >
                 Timeline is empty. Import video, images or audio in the media library and add them to the timeline.
               </div>

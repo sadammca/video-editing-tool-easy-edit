@@ -15,6 +15,7 @@
   --inspector-width: 18rem;
   --toolbar-height: 3.5rem;
   --timeline-height: clamp(15rem, 28dvh, 20rem);
+  --timeline-label-width: 9rem;
   --tools-rail-width: 12rem;
   --media-library-width: 16rem;
   --editor-shell-height: 100dvh;
@@ -64,7 +65,10 @@
 
 @media (max-width: 767px) {
   :root {
-    --timeline-height: clamp(11rem, 32dvh, 14rem);
+    /* Extra room for the stacked timeline chrome (title row + actions row). */
+    --timeline-height: clamp(13rem, 36dvh, 16rem);
+    /* Icon + short name; lock/visibility stay compact so labels are readable. */
+    --timeline-label-width: 4.5rem;
   }
 }
 

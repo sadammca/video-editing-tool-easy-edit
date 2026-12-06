@@ -40,7 +40,7 @@ components and composition model are reused — there is no separate mobile app.
 | ~1366–1919px | Standard desktop: vertical rail, expanded inspector from `xl` |
 | ~1024–1279px | Vertical rail, inspector collapsed by default |
 | ~768–1023px | Horizontal tool bar, inspector/media as right drawer |
-| ≤ 767px | Compact toolbar, stacked preview, timeline, bottom tool bar; tools open as bottom sheets |
+| ≤ 767px | Compact toolbar, stacked preview, timeline, bottom tool bar; tools open as bottom sheets. Timeline chrome stacks (title/duration/zoom on row 1, clip actions on row 2) so Split/Duplicate/Delete never overlap the ruler. Track labels use a narrow icon column. |
 
 Cross-cutting rules:
 

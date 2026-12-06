@@ -46,6 +46,21 @@ test.describe("editor layout matrix", () => {
     );
     expect(overflowX).toBeLessThanOrEqual(1);
 
+    // Timeline chrome must not collide: title row and actions stay within the region.
+    const timeline = page.getByRole("region", { name: "Timeline" });
+    const chrome = timeline.locator("[data-timeline-chrome]");
+    await expect(chrome).toBeVisible();
+    const chromeBox = await chrome.boundingBox();
+    const timelineBox = await timeline.boundingBox();
+    expect(chromeBox).toBeTruthy();
+    expect(timelineBox).toBeTruthy();
+    if (chromeBox && timelineBox) {
+      expect(chromeBox.x).toBeGreaterThanOrEqual(timelineBox.x - 1);
+      expect(chromeBox.x + chromeBox.width).toBeLessThanOrEqual(timelineBox.x + timelineBox.width + 1);
+    }
+    await expect(page.getByLabel("Split selected clip at playhead")).toBeVisible();
+    await expect(page.getByLabel("Zoom out timeline")).toBeVisible();
+
     if (width >= 1024) {
       const zoom = page.getByLabel("Preview zoom");
       await zoom.focus();
