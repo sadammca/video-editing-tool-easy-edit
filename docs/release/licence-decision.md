@@ -1,7 +1,8 @@
 # Licence decision — Easy Editing sale readiness
 
 **Status:** Owner action still required for the legal name of the copyright holder.  
-**Recorded for sale readiness:** 2026-12-06.
+**Recorded for sale readiness:** 2026-12-06.  
+**Sale-readiness implementation (2026-12-06):** `[COPYRIGHT_HOLDER]` left as a deliberate placeholder. Commercial positioning is limited to **source/asset sale and browser evaluation** until the owner names the legal entity in `LICENSE` and the About screen.
 
 This file records the **product licensing strategy** used for sale readiness. It does **not** invent a named copyright holder. Replace `[COPYRIGHT_HOLDER]` in `LICENSE` and the About screen when the owner confirms the entity name.
 
@@ -32,7 +33,8 @@ Compatible application licence for a product that **distributes** the GPL core t
 
 ## 3. Desktop FFmpeg
 
-- Current code resolves `ffmpeg` / `ffprobe` from `PATH` (S-9 still open for bundling).
+- Desktop resolves `ffmpeg` / `ffprobe` from `PATH` (sidecar bundling deferred).
+- **Minimum policy (sale readiness):** FFmpeg **4.4+** with **libx264**. `export_capabilities` refuses export when missing, too old, or lacking libx264; WebM is offered only when `libvpx-vp9` is present.
 - Do **not** bundle an FFmpeg binary until its exact configure line and licence (LGPL vs GPL) are recorded in `third-party-licenses.md`.
 - Render plan codecs (`libx264`, optional `libvpx-vp9`) imply a GPL-enabled FFmpeg when those encoders are used.
 

@@ -3,6 +3,12 @@ Copyright (c) [COPYRIGHT_HOLDER]. All rights reserved.
 Easy Editing application source code and product branding are proprietary.
 See docs/release/licence-decision.md for the sale-readiness licensing strategy.
 
+Sale-readiness note (2026-12-06): the copyright holder name is intentionally still a
+placeholder. Distribution under this file is limited to source/asset sale and local
+browser evaluation with the disclosure pack in docs/SALE-READINESS.md. Do not treat
+unsigned desktop installers as a warranted commercial SKU until [COPYRIGHT_HOLDER]
+is replaced and legal review is complete.
+
 Until [COPYRIGHT_HOLDER] is replaced with the legal name of the project owner
 (or their assignee):
 

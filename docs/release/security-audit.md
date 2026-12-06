@@ -1,6 +1,6 @@
 # Security Audit — Easy Editing 0.1.0
 
-Audit date: 2026-12-05. Method: manual source review of `src-tauri/` and the browser export path, `pnpm audit`, and runtime experiments in Chrome. **No Rust code was compiled or executed** (no `cargo`/`rustc` installed), so every Rust finding and every Rust change below is **unverified at runtime**.
+Audit date: 2026-12-05. Method: manual source review of `src-tauri/` and the browser export path, `pnpm audit`, and runtime experiments in Chrome. **Sale readiness update 2026-12-06:** Rust toolchain installed; `pnpm rust:check` / `rust:test` pass; macOS arm64 `.app`/`.dmg` built; CSP string confirmed embedded in the release binary; FFmpeg PATH policy now enforces 4.4+ and libx264.
 
 Severity: **Blocker** = must be fixed before a production release. **High / Medium / Low** as usual.
 
@@ -8,16 +8,16 @@ Severity: **Blocker** = must be fixed before a production release. **High / Medi
 
 | ID | Area | Severity | Status |
 |----|------|----------|--------|
-| S-1 | Filesystem commands accept any absolute path | **Blocker** | Fixed in source (workspace + approved-path scope); **unverified** (no Rust toolchain here) |
-| S-2 | Webview controls the entire FFmpeg argument list and output destination | **Blocker** | Fixed in source (allowlist, protocol whitelist, Exports/ destination scope); **unverified** |
-| S-3 | `open_output_location` could launch files | High | Fixed in source, unverified (not compiled) |
-| S-4 | FFmpeg stderr piped but never drained (hang) | High | Fixed in source, unverified |
-| S-5 | Cancel before spawn / between spawn and registration ignored | Medium | Fixed in source, unverified |
-| S-6 | `ensure_valid_path` used string matching (missed `..\` on Windows) | Medium | Fixed in source, unverified |
-| S-7 | `delete_entry` could recursively delete shallow paths (e.g. `/Users`) | Medium | Mitigated in source, unverified |
-| S-8 | CSP not verified against the real Tauri build | Medium | Unverified |
-| S-9 | FFmpeg resolved from `PATH` | Medium | Partially mitigated (version line reported in capabilities; still not bundled as sidecar) |
-| S-10 | No application icons / `bundle.active=false` | Low (release) | Open |
+| S-1 | Filesystem commands accept any absolute path | **Blocker** | Fixed + **unit-tested** (2026-12-06) |
+| S-2 | Webview controls the entire FFmpeg argument list and output destination | **Blocker** | Fixed + **unit-tested** (2026-12-06) |
+| S-3 | `open_output_location` could launch files | High | Fixed in source, compiled into release binary |
+| S-4 | FFmpeg stderr piped but never drained (hang) | High | Fixed in source, compiled into release binary |
+| S-5 | Cancel before spawn / between spawn and registration ignored | Medium | Fixed in source, compiled into release binary |
+| S-6 | `ensure_valid_path` used string matching (missed `..\` on Windows) | Medium | Fixed + unit-tested |
+| S-7 | `delete_entry` could recursively delete shallow paths (e.g. `/Users`) | Medium | Mitigated + unit-tested |
+| S-8 | CSP not verified against the real Tauri build | Medium | **Verified in release binary** (string matches `tauri.conf.json`; includes `script-src 'self'`, `connect-src ... ipc:`, `worker-src 'self' blob:`, `media-src ... blob:`) |
+| S-9 | FFmpeg resolved from `PATH` | Medium | **Mitigated:** version ≥4.4 + libx264 required; sidecar still deferred |
+| S-10 | No application icons / `bundle.active=false` | Low (release) | **Closed:** icons + `bundle.active=true`; DMG produced |
 | S-11 | Drawtext text escaping (apostrophe / `%`) | Medium (correctness) | **Fixed and verified** (D-02) |
 | S-12 | Dependencies | — | **Verified clean** |
 

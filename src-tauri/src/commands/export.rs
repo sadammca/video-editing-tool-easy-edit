@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -87,6 +87,11 @@ impl ExportManager {
     }
 }
 
+/// Minimum FFmpeg release accepted for desktop export (S-9 / B-4 PATH policy).
+/// 4.4+ is widely packaged and supports the libx264 / filter graph used by render plans.
+pub const MIN_FFMPEG_MAJOR: u32 = 4;
+pub const MIN_FFMPEG_MINOR: u32 = 4;
+
 fn binary_available(name: &str) -> bool {
     Command::new(name)
         .arg("-version")
@@ -107,6 +112,39 @@ fn binary_version_line(name: &str) -> Option<String> {
         .ok()?;
     let text = String::from_utf8_lossy(&output.stdout);
     text.lines().next().map(|line| line.trim().to_string())
+}
+
+/// Parse major.minor from lines like `ffmpeg version 6.1.1` or `ffmpeg version n5.1.2-...`.
+pub fn parse_ffmpeg_version(line: &str) -> Option<(u32, u32)> {
+    let after = line
+        .split_whitespace()
+        .skip_while(|token| *token != "version")
+        .nth(1)?;
+    let cleaned = after.trim_start_matches('n');
+    let mut parts = cleaned.split(|c: char| !c.is_ascii_digit());
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+    Some((major, minor))
+}
+
+pub fn ffmpeg_meets_minimum(line: &str) -> bool {
+    match parse_ffmpeg_version(line) {
+        Some((major, minor)) => {
+            major > MIN_FFMPEG_MAJOR
+                || (major == MIN_FFMPEG_MAJOR && minor >= MIN_FFMPEG_MINOR)
+        }
+        None => false,
+    }
+}
+
+fn ffmpeg_encoder_list() -> String {
+    Command::new("ffmpeg")
+        .args(["-hide_banner", "-encoders"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default()
 }
 
 /// True when ffprobe reports at least one audio stream for the file (F-14).
@@ -174,31 +212,58 @@ pub fn export_capabilities() -> ExportCapabilities {
     let ffmpeg_installed = binary_available("ffmpeg");
     let ffprobe_installed = binary_available("ffprobe");
     let version = binary_version_line("ffmpeg");
-    if ffmpeg_installed {
-        let version_note = version
-            .map(|line| format!(" Detected: {line}."))
-            .unwrap_or_default();
-        ExportCapabilities {
-            available: true,
-            ffmpeg_installed,
-            ffprobe_installed,
-            // Desktop system FFmpeg can encode WebM/VP9; browser wasm cannot.
-            supported_formats: vec!["mp4".into(), "mov".into(), "webm".into()],
-            reason: Some(format!(
-                "Uses the FFmpeg executable on PATH (not bundled).{version_note}"
-            )),
-        }
-    } else {
-        ExportCapabilities {
+    if !ffmpeg_installed {
+        return ExportCapabilities {
             available: false,
             ffmpeg_installed,
             ffprobe_installed,
             supported_formats: vec![],
-            reason: Some(
-                "FFmpeg was not found on PATH. Install FFmpeg to enable local rendering."
-                    .to_string(),
-            ),
-        }
+            reason: Some(format!(
+                "FFmpeg was not found on PATH. Install FFmpeg {MIN_FFMPEG_MAJOR}.{MIN_FFMPEG_MINOR}+ with libx264 (Homebrew: brew install ffmpeg)."
+            )),
+        };
+    }
+
+    let version_line = version.unwrap_or_default();
+    if !ffmpeg_meets_minimum(&version_line) {
+        return ExportCapabilities {
+            available: false,
+            ffmpeg_installed: true,
+            ffprobe_installed,
+            supported_formats: vec![],
+            reason: Some(format!(
+                "FFmpeg on PATH is too old or unreadable (need {MIN_FFMPEG_MAJOR}.{MIN_FFMPEG_MINOR}+). Detected: {version_line}"
+            )),
+        };
+    }
+
+    let encoders = ffmpeg_encoder_list();
+    if !encoders.contains("libx264") {
+        return ExportCapabilities {
+            available: false,
+            ffmpeg_installed: true,
+            ffprobe_installed,
+            supported_formats: vec![],
+            reason: Some(format!(
+                "FFmpeg on PATH lacks the libx264 encoder required for MP4/MOV export. Detected: {version_line}"
+            )),
+        };
+    }
+
+    let mut formats = vec!["mp4".into(), "mov".into()];
+    // Offer WebM only when a VP9 encoder is present; browser wasm cannot use it.
+    if encoders.contains("libvpx-vp9") {
+        formats.push("webm".into());
+    }
+
+    ExportCapabilities {
+        available: true,
+        ffmpeg_installed: true,
+        ffprobe_installed,
+        supported_formats: formats,
+        reason: Some(format!(
+            "Uses the FFmpeg executable on PATH (not bundled; minimum {MIN_FFMPEG_MAJOR}.{MIN_FFMPEG_MINOR}+ with libx264). Detected: {version_line}"
+        )),
     }
 }
 
@@ -517,6 +582,53 @@ mod tests {
         assert_eq!(parse_progress_line("out_time_us=2000000", 4000), Some(50.0));
         assert_eq!(parse_progress_line("frame=12", 4000), None);
         assert_eq!(parse_progress_line("out_time_us=5000000", 4000), Some(99.5));
+    }
+
+    #[test]
+    fn parses_and_checks_ffmpeg_version() {
+        assert_eq!(
+            parse_ffmpeg_version("ffmpeg version 6.1.1 Copyright (c) 2000-2023"),
+            Some((6, 1))
+        );
+        assert_eq!(
+            parse_ffmpeg_version("ffmpeg version n5.1.2-3ubuntu1"),
+            Some((5, 1))
+        );
+        assert_eq!(
+            parse_ffmpeg_version("ffmpeg version 4.4 Copyright (c) 2000-2021"),
+            Some((4, 4))
+        );
+        assert!(ffmpeg_meets_minimum(
+            "ffmpeg version 4.4 Copyright (c) 2000-2021 the FFmpeg developers"
+        ));
+        assert!(ffmpeg_meets_minimum(
+            "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers"
+        ));
+        assert!(!ffmpeg_meets_minimum(
+            "ffmpeg version 4.3.2 Copyright (c) 2000-2021 the FFmpeg developers"
+        ));
+        assert!(!ffmpeg_meets_minimum("not a version line"));
+    }
+
+    #[test]
+    fn export_capabilities_accepts_path_ffmpeg_on_this_machine() {
+        let caps = export_capabilities();
+        assert!(
+            caps.ffmpeg_installed,
+            "expected ffmpeg on PATH during sale-readiness verification"
+        );
+        assert!(
+            caps.available,
+            "expected export available with FFmpeg 4.4+ and libx264: {:?}",
+            caps.reason
+        );
+        assert!(caps.supported_formats.contains(&"mp4".to_string()));
+        assert!(caps.supported_formats.contains(&"mov".to_string()));
+        let reason = caps.reason.unwrap_or_default();
+        assert!(
+            reason.contains("PATH") && reason.contains("Detected:"),
+            "reason should document PATH policy and detected version: {reason}"
+        );
     }
 
     #[test]

@@ -6,13 +6,13 @@ Status of each item: **Open** (not fixed), **Fixed** (fixed in this phase, with 
 
 | ID | Limitation | Status |
 |----|------------|--------|
-| B-1 | Desktop (Tauri/Rust) build has never been compiled or run in this environment: no `cargo`/`rustc`, so `pnpm rust:check`, `pnpm rust:test`, `pnpm desktop:dev` and a desktop export are all unexecuted | Unverified |
-| B-2 | Unscoped filesystem commands (security-audit S-1) | Fixed in source (workspace + approved paths); **Unverified** (no Rust toolchain) |
-| B-3 | Webview controls FFmpeg arguments and output destination (S-2) | Fixed in source (allowlist + Exports scope + protocol whitelist); **Unverified** |
-| B-4 | No bundled FFmpeg; the desktop app needs `ffmpeg` on `PATH`; no version check (S-9) | Open |
-| B-5 | No installers: bundling enabled + icons added; still no produced installer / no `Cargo.lock` | Open (toolchain) |
-| B-6 | Application licence strategy recorded (proprietary + GPL wasm notices); `[COPYRIGHT_HOLDER]` placeholder remains | Open (owner must name holder) |
-| B-7 | Repository has git; tagged release deferred until owner commits sale-readiness work | Open (process) |
+| B-1 | Desktop (Tauri/Rust) build has never been compiled or run in this environment: no `cargo`/`rustc`, so `pnpm rust:check`, `pnpm rust:test`, `pnpm desktop:dev` and a desktop export are all unexecuted | **Verified 2026-12-06:** Rust 1.100.1; `pnpm rust:check` / `rust:test` (14 tests) pass; `pnpm desktop:build` produced `Easy Editing.app` + `Easy Editing_0.1.0_aarch64.dmg`; app process launched. Full desktop export journey still owner-local |
+| B-2 | Unscoped filesystem commands (security-audit S-1) | Fixed in source; **unit-tested** (`scopes_paths_to_workspace`, files tests) on 2026-12-06 |
+| B-3 | Webview controls FFmpeg arguments and output destination (S-2) | Fixed in source; **unit-tested** (`validates_ffmpeg_args`, export destination scope) on 2026-12-06 |
+| B-4 | No bundled FFmpeg; the desktop app needs `ffmpeg` on `PATH`; no version check (S-9) | **Mitigated:** PATH policy + minimum **4.4+** + **libx264** check in `export_capabilities` (sidecar still deferred) |
+| B-5 | No installers: bundling enabled + icons added; still no produced installer / no `Cargo.lock` | **Closed for macOS arm64 build:** `src-tauri/Cargo.lock` committed; DMG built (unsigned). Notarisation still owner step |
+| B-6 | Application licence strategy recorded (proprietary + GPL wasm notices); `[COPYRIGHT_HOLDER]` placeholder remains | Open (owner must name holder); sale limited to source/eval disclosure |
+| B-7 | Repository has git; tagged release deferred until owner commits sale-readiness work | Process: tag after sale-readiness commit (`v0.1.0`) |
 | B-8 | Phase 09 baselines documented in `docs/phase-09-performance-baselines.md` (measurements only) | Documented |
 
 ## Functional
@@ -24,7 +24,7 @@ Status of each item: **Open** (not fixed), **Fixed** (fixed in this phase, with 
 | F-3 | Browser export cannot be resumed; cancel discards partial output | Documented |
 | F-4 | Batch watermark requires the desktop renderer; it is disabled in the browser | Documented |
 | F-5 | Multi-scene timelines assume scenes start at 0 and are chained back to back; per-clip `startMs` gaps between image scenes are not reproduced by the export chain | Fixed in visual layer `setpts` offsets; regression in `export-workflow.test.ts` |
-| F-6 | **WebM export is not available in the browser.** The VP9 encoder in `@ffmpeg/core` 0.12.10 crashes (`RuntimeError: memory access out of bounds`) on the first frame for every option set tried; VP8 and H.264 work. The dialog lists "WebM · VP9 (not available here)" as disabled. Whether desktop FFmpeg WebM export works is unverified (B-1) | Documented (defect D-08) |
+| F-6 | **WebM export is not available in the browser.** The VP9 encoder in `@ffmpeg/core` 0.12.10 crashes (`RuntimeError: memory access out of bounds`) on the first frame for every option set tried; VP8 and H.264 work. The dialog lists "WebM · VP9 (not available here)" as disabled. Desktop offers WebM when PATH FFmpeg has `libvpx-vp9` (detected on sale-readiness machine) | Documented (defect D-08); desktop encoder presence verified |
 | F-7 | 4K browser export and QuickTime Player itself were not tested (see final-release-audit for what was measured: MP4 720p/1080p, MOV 720p, Chrome playback, macOS Quick Look and CoreAudio checks) | Unverified |
 | F-8 | The browser build keeps projects in OPFS (or a chosen folder). Clearing site data deletes them. Use backups or a chosen folder for important work | Documented |
 | F-9 | Settings "Project defaults" (resolution, frame rate) and the reduce-motion switch are not saved and do not affect new projects. The page now says so | Fixed (localStorage prefs + wired New project / reduce-motion CSS) |
@@ -32,7 +32,7 @@ Status of each item: **Open** (not fixed), **Fixed** (fixed in this phase, with 
 | F-11 | No automatic updates and no in-app update check by design (local-first) | By design |
 | F-12 | Keyboard shortcuts are limited: Cmd/Ctrl+S, Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z and the timeline playhead arrows (see user guide). No Ctrl+Y | Documented |
 | F-13 | There is no performance settings screen (no proxy/cache/quality toggles) | Documented |
-| F-14 | **Video clips without an audio track fail to export on desktop.** The render plan references `[N:a]` unless `clip.hasAudioStream === false`, and no code sets that flag (browser metadata cannot report it). The browser renderer now probes each video input and works around it (D-12); the desktop path has no such probe and is expected to fail with "matches no streams" for silent videos (unverified, B-1) | Fixed in source (`probe_has_audio_stream` + desktop adapter); **Unverified** without Rust/FFmpeg |
+| F-14 | **Video clips without an audio track fail to export on desktop.** The render plan references `[N:a]` unless `clip.hasAudioStream === false`. Browser probes inputs (D-12); desktop uses `probe_has_audio_stream` + adapter | Fixed in source; **compiled**; `ffprobe` on `tests/fixtures/sample.webm` returns no audio streams (expected). Full desktop silent-video export journey still owner-local |
 | F-15 | Windows `explorer /select,` may report failure although the folder opens (unverified) | Unverified |
 
 ## Fixed in Phase 10 (with evidence)

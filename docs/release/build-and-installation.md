@@ -9,8 +9,8 @@ Only the commands marked **Executed** were run during Phase 10 (macOS 15.x arm64
 | Node.js | `.nvmrc` pins 22 LTS; Phase 10 used v24.23.0 | Both work for the web build and unit tests |
 | pnpm | 12.26.0 (`packageManager`) | Use the existing `pnpm-lock.yaml`; do not upgrade dependencies as part of a release |
 | Chrome / Chromium | any current | Playwright uses system Chrome (`channel: "chrome"`) and bundled Chromium (`pnpm exec playwright install chromium` once) |
-| Rust stable + Tauri 2 prerequisites | — | **Not installed here**; only needed for the desktop shell |
-| FFmpeg on `PATH` | libx264 + libvpx-vp9 build | Desktop export only; not bundled |
+| Rust stable + Tauri 2 prerequisites | stable (sale readiness used 1.100.x) | Required for `pnpm rust:*` / `desktop:*` |
+| FFmpeg on `PATH` | **4.4+** with **libx264** (libvpx-vp9 optional for WebM) | Desktop export only; **not bundled**. macOS: `brew install ffmpeg`. The app refuses export when the binary is missing, older than 4.4, or lacks libx264. |
 
 ## 2. Clean install and web build
 
@@ -29,7 +29,7 @@ Run the web build locally: `pnpm start` (after `pnpm build`) or `pnpm dev` for d
 
 Deploying the web build is a hosting decision outside this repository; if deployed, see privacy notes about server logs.
 
-## 3. Desktop build (Tauri 2) — Not executed
+## 3. Desktop build (Tauri 2)
 
 ```bash
 pnpm build:desktop      # BUILD_TARGET=desktop next build (static export to out/) then removes out/ffmpeg
@@ -39,9 +39,9 @@ pnpm desktop:dev
 pnpm desktop:build      # tauri build
 ```
 
-- `pnpm build:desktop` is executable without Rust; see the audit for the result. `out/` excludes the 32 MB ffmpeg.wasm.
-- `pnpm rust:*`, `desktop:dev` and `desktop:build` were **not executed** (no toolchain). The Rust changes made in Phase 10 are therefore uncompiled.
-- **Bundling enabled in config** (`bundle.active: true`) with placeholder icons under `src-tauri/icons/` and favicons in `public/`. Producing a real installer still requires: Rust toolchain, a committed `Cargo.lock` (`cargo generate-lockfile`), FFmpeg strategy (PATH vs sidecar + licence), and code signing/notarisation. **No installer artifact was produced in this environment** (no `cargo`/`rustc`).
+- `pnpm build:desktop` is executable without Rust; `out/` excludes the 32 MB ffmpeg.wasm.
+- **Sale readiness (2026-12-06):** Rust toolchain installed; `cargo generate-lockfile` produced `src-tauri/Cargo.lock`; `pnpm rust:check` and `pnpm rust:test` (13 tests) passed. FFmpeg 9.1 on PATH with libx264. See `docs/SALE-READINESS.md` for installer build evidence.
+- **Bundling** (`bundle.active: true`) with icons under `src-tauri/icons/`. FFmpeg remains a **PATH prerequisite** (version check in `export_capabilities`); sidecar bundling is deferred. Code signing/notarisation is still an owner step for public distribution.
 
 ## 4. Version and release naming
 

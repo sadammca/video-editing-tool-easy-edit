@@ -33,6 +33,10 @@ describe("detachRemovedMedia", () => {
         opacity: 100,
         mediaId: "img-bg",
         fit: "cover",
+        scale: 100,
+        x: 0,
+        y: 0,
+        blur: 0,
       },
     });
     const next = detachRemovedMedia(composition, new Set(["img-bg"]), []);

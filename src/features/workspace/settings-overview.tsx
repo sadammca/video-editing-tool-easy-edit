@@ -336,13 +336,14 @@ export function SettingsOverview() {
             </dd>
             <dt className="text-text-muted">Copyright</dt>
             <dd>
-              [COPYRIGHT_HOLDER] — replace in LICENSE when the owner names the legal entity. See
-              docs/release/licence-decision.md.
+              [COPYRIGHT_HOLDER] (placeholder). Source/eval distribution only until the owner
+              replaces this in LICENSE. See docs/release/licence-decision.md.
             </dd>
             <dt className="text-text-muted">Licence</dt>
             <dd>
-              Proprietary (all rights reserved) strategy for the application; browser build also
-              distributes GPL ffmpeg.wasm — see THIRD_PARTY_NOTICES.md.
+              Proprietary (all rights reserved) strategy for the application; browser evaluation
+              build also distributes GPL ffmpeg.wasm — see THIRD_PARTY_NOTICES.md. Desktop FFmpeg
+              is not bundled; install a PATH binary that meets the documented minimum version.
             </dd>
           </dl>
           <div>

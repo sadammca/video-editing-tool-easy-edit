@@ -55,7 +55,7 @@ export function renderingStatusMessage(phase: ExportUiPhase, stage?: string | nu
     const known: Record<string, string> = {
       "Loading renderer": "Initializing encoder...",
       "Preparing media": "Loading media...",
-      Rendering: "Rendering video...",
+      Rendering: "Download video...",
       Finalizing: "Finalizing video...",
       Done: "Preparing output file...",
       Failed: "Export failed",
@@ -69,7 +69,7 @@ export function renderingStatusMessage(phase: ExportUiPhase, stage?: string | nu
     case "initializing":
       return "Initializing encoder...";
     case "rendering":
-      return "Rendering video...";
+      return "Download video...";
     case "finalizing":
       return "Finalizing video...";
     case "ready":
