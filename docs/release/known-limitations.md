@@ -1,4 +1,4 @@
-# Known Limitations — Video Studio 0.1.0
+# Known Limitations — Easy Editing 0.1.0
 
 Status of each item: **Open** (not fixed), **Fixed** (fixed in this phase, with evidence), **Unverified** (could not be tested here).
 
@@ -7,13 +7,13 @@ Status of each item: **Open** (not fixed), **Fixed** (fixed in this phase, with 
 | ID | Limitation | Status |
 |----|------------|--------|
 | B-1 | Desktop (Tauri/Rust) build has never been compiled or run in this environment: no `cargo`/`rustc`, so `pnpm rust:check`, `pnpm rust:test`, `pnpm desktop:dev` and a desktop export are all unexecuted | Unverified |
-| B-2 | Unscoped filesystem commands (security-audit S-1) | Open |
-| B-3 | Webview controls FFmpeg arguments and output destination (S-2) | Open |
+| B-2 | Unscoped filesystem commands (security-audit S-1) | Fixed in source (workspace + approved paths); **Unverified** (no Rust toolchain) |
+| B-3 | Webview controls FFmpeg arguments and output destination (S-2) | Fixed in source (allowlist + Exports scope + protocol whitelist); **Unverified** |
 | B-4 | No bundled FFmpeg; the desktop app needs `ffmpeg` on `PATH`; no version check (S-9) | Open |
-| B-5 | No installers: `bundle.active=false`, `src-tauri/icons/` is empty, no `Cargo.lock` | Open |
-| B-6 | No application licence or copyright holder; GPL ffmpeg.wasm core served by the web build (third-party-licenses 2.1) | Open (owner decision) |
-| B-7 | Repository is not under version control (no `.git`), so releases cannot be tagged or reproduced from a commit | Open |
-| B-8 | No Phase 09 deliverables found: no performance baselines, report or budgets to verify against | Open |
+| B-5 | No installers: bundling enabled + icons added; still no produced installer / no `Cargo.lock` | Open (toolchain) |
+| B-6 | Application licence strategy recorded (proprietary + GPL wasm notices); `[COPYRIGHT_HOLDER]` placeholder remains | Open (owner must name holder) |
+| B-7 | Repository has git; tagged release deferred until owner commits sale-readiness work | Open (process) |
+| B-8 | Phase 09 baselines documented in `docs/phase-09-performance-baselines.md` (measurements only) | Documented |
 
 ## Functional
 
@@ -23,16 +23,16 @@ Status of each item: **Open** (not fixed), **Fixed** (fixed in this phase, with 
 | F-2 | The tab must stay open while rendering in the browser. Closing it loses the job | Documented |
 | F-3 | Browser export cannot be resumed; cancel discards partial output | Documented |
 | F-4 | Batch watermark requires the desktop renderer; it is disabled in the browser | Documented |
-| F-5 | Multi-scene timelines assume scenes start at 0 and are chained back to back; per-clip `startMs` gaps between image scenes are not reproduced by the export chain | Open (pre-existing) |
+| F-5 | Multi-scene timelines assume scenes start at 0 and are chained back to back; per-clip `startMs` gaps between image scenes are not reproduced by the export chain | Fixed in visual layer `setpts` offsets; regression in `export-workflow.test.ts` |
 | F-6 | **WebM export is not available in the browser.** The VP9 encoder in `@ffmpeg/core` 0.12.10 crashes (`RuntimeError: memory access out of bounds`) on the first frame for every option set tried; VP8 and H.264 work. The dialog lists "WebM · VP9 (not available here)" as disabled. Whether desktop FFmpeg WebM export works is unverified (B-1) | Documented (defect D-08) |
 | F-7 | 4K browser export and QuickTime Player itself were not tested (see final-release-audit for what was measured: MP4 720p/1080p, MOV 720p, Chrome playback, macOS Quick Look and CoreAudio checks) | Unverified |
 | F-8 | The browser build keeps projects in OPFS (or a chosen folder). Clearing site data deletes them. Use backups or a chosen folder for important work | Documented |
-| F-9 | Settings "Project defaults" (resolution, frame rate) and the reduce-motion switch are not saved and do not affect new projects. The page now says so | Open |
-| F-10 | No application icon or favicon (`/favicon.ico` returns 404) | Open |
+| F-9 | Settings "Project defaults" (resolution, frame rate) and the reduce-motion switch are not saved and do not affect new projects. The page now says so | Fixed (localStorage prefs + wired New project / reduce-motion CSS) |
+| F-10 | No application icon or favicon (`/favicon.ico` returns 404) | Fixed (`/favicon.svg`, `/favicon.png`, Tauri icon set) |
 | F-11 | No automatic updates and no in-app update check by design (local-first) | By design |
 | F-12 | Keyboard shortcuts are limited: Cmd/Ctrl+S, Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z and the timeline playhead arrows (see user guide). No Ctrl+Y | Documented |
 | F-13 | There is no performance settings screen (no proxy/cache/quality toggles) | Documented |
-| F-14 | **Video clips without an audio track fail to export on desktop.** The render plan references `[N:a]` unless `clip.hasAudioStream === false`, and no code sets that flag (browser metadata cannot report it). The browser renderer now probes each video input and works around it (D-12); the desktop path has no such probe and is expected to fail with "matches no streams" for silent videos (unverified, B-1) | Open |
+| F-14 | **Video clips without an audio track fail to export on desktop.** The render plan references `[N:a]` unless `clip.hasAudioStream === false`, and no code sets that flag (browser metadata cannot report it). The browser renderer now probes each video input and works around it (D-12); the desktop path has no such probe and is expected to fail with "matches no streams" for silent videos (unverified, B-1) | Fixed in source (`probe_has_audio_stream` + desktop adapter); **Unverified** without Rust/FFmpeg |
 | F-15 | Windows `explorer /select,` may report failure although the folder opens (unverified) | Unverified |
 
 ## Fixed in Phase 10 (with evidence)

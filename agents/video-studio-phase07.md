@@ -1,4 +1,4 @@
-# Video Studio Phase 07 Agent Instructions
+# Easy Editing Phase 07 Agent Instructions
 
 ## Video Trimming & Clip Editing Invariants
 

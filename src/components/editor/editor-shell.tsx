@@ -100,6 +100,15 @@ function EditorLayout({
         onOpenMissingMedia={() => setMissingOpen(true)}
         onOpenRecovery={() => setRecoveryDialogRequested(true)}
       />
+      {!isTabletOrUp ? (
+        <div
+          className="border-b border-border bg-surface-2 px-3 py-2 text-xs text-text-secondary"
+          role="status"
+        >
+          Easy Editing is designed for a desktop-sized viewport (about 1024×700 or larger). You can
+          browse projects on a phone, but editing and export work best on a computer.
+        </div>
+      ) : null}
       <WorkspaceGate>
         <main className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
           <h1 className="sr-only">Video editor workspace</h1>

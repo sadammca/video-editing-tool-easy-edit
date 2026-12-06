@@ -1,7 +1,7 @@
 # Skill: Project Management
 
 ## Purpose
-Guide implementation and extension of Video Studio's local-first project dashboard, creation dialog, lifecycle actions (rename, duplicate, archive, restore, delete), project settings, and export history.
+Guide implementation and extension of Easy Editing's local-first project dashboard, creation dialog, lifecycle actions (rename, duplicate, archive, restore, delete), project settings, and export history.
 
 ## When to use
 Use when modifying `/dashboard`, `/projects`, `ProjectsProvider`, `ProjectService`, project cards, project creation, project settings, or export history UI.

@@ -1,4 +1,4 @@
-# Video Studio Phase 05 Agent Instructions
+# Easy Editing Phase 05 Agent Instructions
 
 ## Composition & Editor Invariants
 

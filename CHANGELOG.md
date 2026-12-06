@@ -9,7 +9,7 @@ Status: pre-release. **Not ready for production** (see `docs/release/final-relea
 ### Added
 
 - Browser export with ffmpeg.wasm (MP4 and MOV) and file download, driven by the same `buildRenderPlan` as desktop (`browser-export-service.ts`, `browser-render-args.ts`, `scripts/copy-ffmpeg-core.mjs`, `scripts/prune-desktop-assets.mjs`, bundled Inter font).
-- Settings "About Video Studio" card: name, version, build, copyright/licence status (not specified), third-party notices.
+- Settings "About Easy Editing" card: name, version, build, copyright/licence status (not specified), third-party notices.
 - Release documentation (`docs/release/*`), user guide (`docs/user-guide/*`), `VERSION.md`, `RELEASE_NOTES.md`, release/QA/security/packaging/regression agents and skills.
 - Tests: browser argument rewriting, drawtext escaping, public env, version consistency, real browser export e2e, WebM gating e2e.
 

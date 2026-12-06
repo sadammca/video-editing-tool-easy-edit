@@ -21,7 +21,7 @@ export function DashboardOverview() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Welcome to Video Studio"
+        title="Welcome to Easy Editing"
         description={
           workspace
             ? `Local workspace: ${workspace.name}`

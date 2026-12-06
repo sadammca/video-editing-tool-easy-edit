@@ -27,6 +27,8 @@ import {
   validateProjectDraft,
 } from "@/lib/utilities/project-validation";
 
+import { loadAppPreferences } from "@/lib/preferences/app-preferences";
+
 import {
   ASPECT_RATIO_OPTIONS,
   DEFAULT_PROJECT_DRAFT,
@@ -35,6 +37,15 @@ import {
 } from "./options";
 import { useProjects } from "./projects-provider";
 import type { AspectRatioId, FrameRate, ProjectDraft, ResolutionId } from "./types";
+
+function draftFromPreferences(): ProjectDraft {
+  const prefs = loadAppPreferences();
+  return {
+    ...DEFAULT_PROJECT_DRAFT,
+    resolution: prefs.defaultResolution,
+    fps: prefs.defaultFrameRate,
+  };
+}
 
 interface ProjectCreationDialogProps {
   open: boolean;
@@ -50,7 +61,7 @@ export function ProjectCreationDialog({ open, onOpenChange, onCreate }: ProjectC
   const nameId = useId();
   const { workspace, changeWorkspace } = useWorkspace();
   const { hasProjectWithName } = useProjects();
-  const [draft, setDraft] = useState<ProjectDraft>({ ...DEFAULT_PROJECT_DRAFT });
+  const [draft, setDraft] = useState<ProjectDraft>(() => draftFromPreferences());
   const [errors, setErrors] = useState<Partial<Record<keyof ProjectDraft, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -77,12 +88,14 @@ export function ProjectCreationDialog({ open, onOpenChange, onCreate }: ProjectC
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next) {
+    if (next) {
+      setDraft(draftFromPreferences());
+    } else {
       if (thumbPreviewUrl) {
         URL.revokeObjectURL(thumbPreviewUrl);
       }
       setThumbPreviewUrl(null);
-      setDraft({ ...DEFAULT_PROJECT_DRAFT });
+      setDraft(draftFromPreferences());
       setErrors({});
       setSubmitError(null);
       setSubmitting(false);
@@ -109,7 +122,7 @@ export function ProjectCreationDialog({ open, onOpenChange, onCreate }: ProjectC
         name: draft.name.trim(),
         location: locationLabel,
       });
-      setDraft({ ...DEFAULT_PROJECT_DRAFT });
+      setDraft(draftFromPreferences());
       setErrors({});
     } catch (cause) {
       setSubmitError(

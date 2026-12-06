@@ -1,4 +1,4 @@
-# Privacy and Data Handling — Video Studio 0.1.0
+# Privacy and Data Handling — Easy Editing 0.1.0
 
 This document states what the application does with data, based on inspecting the source (Dec 2026). It does not claim "zero network" without qualification; see section 3.
 
@@ -35,9 +35,9 @@ There is **no** account, sign-in, cloud storage, sync, upload, remote backup, su
 
 ## 4. Permitted wording
 
-Accurate: "Video Studio has no accounts and no cloud features. Your media and projects are stored on your device. The app code makes no requests to third-party services."
+Accurate: "Easy Editing has no accounts and no cloud features. Your media and projects are stored on your device. The app code makes no requests to third-party services."
 
-Not yet accurate: "Video Studio never connects to the internet" or "FFmpeg cannot access the network".
+Not yet accurate: "Easy Editing never connects to the internet" or "FFmpeg cannot access the network".
 
 ## 5. User controls
 

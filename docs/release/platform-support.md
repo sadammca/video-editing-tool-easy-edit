@@ -1,4 +1,4 @@
-# Platform Support — Video Studio 0.1.0
+# Platform Support — Easy Editing 0.1.0
 
 A platform is listed as supported **only** if it was built and tested. Nothing in this table is claimed beyond its "Evidence" column.
 

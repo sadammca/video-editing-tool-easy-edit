@@ -1,6 +1,6 @@
 # Next.js Architecture
 
-> Phase 01 deliverable. This document defines the frontend architecture for Video Studio.
+> Phase 01 deliverable. This document defines the frontend architecture for Easy Editing.
 > No application features are implemented in Phase 01; this is a technology contract.
 
 ## 1. Framework
@@ -25,7 +25,7 @@ The single source of truth for the UI is the Next.js App Router project describe
 
 ## 2. App Router
 
-Video Studio uses the Next.js **App Router** (`src/app`). It provides:
+Easy Editing uses the Next.js **App Router** (`src/app`). It provides:
 
 - File-system routing with nested layouts.
 - Server and Client Components with explicit boundaries.

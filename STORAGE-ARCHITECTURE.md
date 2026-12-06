@@ -2,7 +2,7 @@
 
 > Phase 04 status: browser projects/media persist in OPFS or an FSA folder under the canonical layout. Desktop Rust persistence is still unimplemented. See `docs/media-engine/WORKSPACE.md`.
 
-> Phase 01 deliverable. Defines how Video Studio persists projects, assets, and
+> Phase 01 deliverable. Defines how Easy Editing persists projects, assets, and
 > workspace state. No storage code is implemented in Phase 01; this is the contract.
 
 ## 1. Storage layers

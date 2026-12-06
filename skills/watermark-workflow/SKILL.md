@@ -1,6 +1,6 @@
 ---
 name: watermark-workflow
-description: Extend or debug Video Studio watermarks (image, logo, text), output-dimension positioning, preview drag/resize, FFmpeg filter rendering, presets, or batch processing.
+description: Extend or debug Easy Editing watermarks (image, logo, text), output-dimension positioning, preview drag/resize, FFmpeg filter rendering, presets, or batch processing.
 ---
 
 # Watermark & Branding Workflow

@@ -1,6 +1,6 @@
 # FAQ
 
-**Does Video Studio upload my files?** No. There are no accounts, cloud features or uploads in the application code.
+**Does Easy Editing upload my files?** No. There are no accounts, cloud features or uploads in the application code.
 
 **Where are my projects?** In browser storage (OPFS) or a folder you choose in the browser build. See [project-management.md](project-management.md).
 

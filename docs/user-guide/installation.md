@@ -2,7 +2,7 @@
 
 ## Browser (available now)
 
-Video Studio runs in a web browser from a deployed or locally started build. It has been tested only on **Google Chrome on macOS (Apple Silicon)**. Other browsers and operating systems are untested.
+Easy Editing runs in a web browser from a deployed or locally started build. It has been tested only on **Google Chrome on macOS (Apple Silicon)**. Other browsers and operating systems are untested.
 
 Requirements: a recent Chromium-based browser with WebAssembly and OPFS support, and enough memory for in-browser rendering (see [export-video.md](export-video.md)).
 

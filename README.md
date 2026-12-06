@@ -1,4 +1,4 @@
-# Video Studio
+# Easy Editing
 
 Local-first video editing workspace built with Next.js App Router and Tauri 2.
 Media library, trimming, watermark, branding, text, audio and effects live in a
@@ -98,6 +98,8 @@ docs/               design system, testing, phase reports
 
 ## Documentation
 
+- `docs/WORKING-PROCESS.md` — end-to-end working process
+- `docs/SALE-READINESS.md` — buyer disclosure / sale readiness one-pager
 - `NEXTJS-ARCHITECTURE.md`, `APP-ROUTER-STRUCTURE.md`, `TAURI-INTEGRATION.md`
 - `MEDIA-ENGINE-ARCHITECTURE.md`, `STORAGE-ARCHITECTURE.md`,
   `TECHNOLOGY-DECISIONS.md`

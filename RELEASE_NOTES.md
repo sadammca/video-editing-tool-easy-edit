@@ -1,4 +1,4 @@
-# Release Notes — Video Studio 0.1.0 (pre-release)
+# Release Notes — Easy Editing 0.1.0 (pre-release)
 
 > **Status: not ready for production.** This build is suitable for evaluation in the browser. The desktop application has not been compiled or tested. See `docs/release/final-release-audit.md`.
 

@@ -9,7 +9,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
-use crate::security::validate_ffmpeg_args;
+use crate::commands::workspace::WorkspaceState;
+use crate::security::{
+    ensure_export_destination, ensure_path_allowed, ensure_protocol_whitelist,
+    validate_ffmpeg_args_scoped,
+};
 use crate::storage::remove_temp_file_safe;
 use crate::workspace::temporary_render_path;
 
@@ -93,6 +97,50 @@ fn binary_available(name: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Read `ffmpeg -version` / `ffprobe -version` first line for diagnostics (S-9).
+fn binary_version_line(name: &str) -> Option<String> {
+    let output = Command::new(name)
+        .arg("-version")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines().next().map(|line| line.trim().to_string())
+}
+
+/// True when ffprobe reports at least one audio stream for the file (F-14).
+#[tauri::command]
+pub fn probe_has_audio_stream(path: String, state: tauri::State<'_, WorkspaceState>) -> Result<bool, String> {
+    let root = state.current_root_opt()?;
+    let approved = state.approved_paths_snapshot()?;
+    let target = ensure_path_allowed(&path, root.as_deref(), &approved)?;
+    if !binary_available("ffprobe") {
+        return Err("ffprobe was not found on PATH.".to_string());
+    }
+    let output = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index",
+            "-of",
+            "csv=p=0",
+            target.to_string_lossy().as_ref(),
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|err| format!("Failed to run ffprobe: {err}"))?;
+    if !output.status.success() {
+        return Ok(false);
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Ok(stdout.lines().any(|line| !line.trim().is_empty()))
+}
+
 pub fn parse_progress_line(line: &str, duration_ms: u64) -> Option<f64> {
     let trimmed = line.trim();
     if let Some(raw_us) = trimmed.strip_prefix("out_time_us=") {
@@ -125,13 +173,20 @@ pub fn compute_eta_seconds(started: Instant, percent: f64) -> Option<u64> {
 pub fn export_capabilities() -> ExportCapabilities {
     let ffmpeg_installed = binary_available("ffmpeg");
     let ffprobe_installed = binary_available("ffprobe");
+    let version = binary_version_line("ffmpeg");
     if ffmpeg_installed {
+        let version_note = version
+            .map(|line| format!(" Detected: {line}."))
+            .unwrap_or_default();
         ExportCapabilities {
             available: true,
             ffmpeg_installed,
             ffprobe_installed,
+            // Desktop system FFmpeg can encode WebM/VP9; browser wasm cannot.
             supported_formats: vec!["mp4".into(), "mov".into(), "webm".into()],
-            reason: None,
+            reason: Some(format!(
+                "Uses the FFmpeg executable on PATH (not bundled).{version_note}"
+            )),
         }
     } else {
         ExportCapabilities {
@@ -160,6 +215,7 @@ pub fn pick_export_destination(
 #[tauri::command]
 pub fn start_export(
     state: tauri::State<'_, Arc<ExportManager>>,
+    workspace: tauri::State<'_, WorkspaceState>,
     request: ExportRequest,
     render_plan: Option<RenderPlanPayload>,
 ) -> Result<JobHandle, String> {
@@ -171,32 +227,55 @@ pub fn start_export(
     }
 
     let plan = render_plan.ok_or_else(|| "A compiled render plan is required.".to_string())?;
-    validate_ffmpeg_args(&plan.ffmpeg_args)?;
+
+    let workspace_root = match request.workspace_root.as_deref() {
+        Some(ws) => {
+            let path = PathBuf::from(ws);
+            if !path.is_absolute() {
+                return Err("workspace_root must be an absolute path.".to_string());
+            }
+            // Align managed root with the export request (must already match or be settable).
+            let current = workspace.current_root_opt()?;
+            if let Some(existing) = current {
+                if crate::security::normalize_path(&existing) != crate::security::normalize_path(&path)
+                {
+                    return Err(
+                        "Export workspace_root does not match the active desktop workspace."
+                            .to_string(),
+                    );
+                }
+            } else {
+                workspace.set_root(path.clone())?;
+            }
+            path
+        }
+        None => workspace.current_root()?,
+    };
+    let approved = workspace.approved_paths_snapshot()?;
 
     let job_id = state.next_job_id();
-    let final_output = PathBuf::from(
+    let requested_output = PathBuf::from(
         request
             .destination
             .unwrap_or_else(|| plan.output_path.clone()),
     );
+    let final_output = ensure_export_destination(&requested_output, &workspace_root)?;
     if let Some(parent) = final_output.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("Failed to prepare output folder: {err}"))?;
     }
 
-    let temp_output = if let Some(ws) = request.workspace_root.as_deref() {
-        let temp_dir = Path::new(ws).join("Temporary");
-        fs::create_dir_all(&temp_dir)
-            .map_err(|err| format!("Failed to create Temporary dir: {err}"))?;
-        temporary_render_path(Path::new(ws), &job_id, &plan.format)
-    } else {
-        final_output.with_extension(format!("part.{}", plan.format))
-    };
+    let temp_dir = workspace_root.join("Temporary");
+    fs::create_dir_all(&temp_dir)
+        .map_err(|err| format!("Failed to create Temporary dir: {err}"))?;
+    let temp_output = temporary_render_path(&workspace_root, &job_id, &plan.format);
 
     let mut args = plan.ffmpeg_args.clone();
+    ensure_protocol_whitelist(&mut args);
     if let Some(last) = args.last_mut() {
         *last = temp_output.to_string_lossy().to_string();
     }
+    validate_ffmpeg_args_scoped(&args, Some(&workspace_root), &approved)?;
 
     let output_filename = final_output
         .file_name()
@@ -454,7 +533,7 @@ mod tests {
             "[1:v]format=rgba,scale=240:-1[wm];[0:v][wm]overlay=10:10:enable='between(t,0,5)'[out]".to_string(),
             "out.mp4".to_string(),
         ];
-        assert!(validate_ffmpeg_args(&args).is_ok());
+        assert!(validate_ffmpeg_args_scoped(&args, None, &[]).is_ok());
     }
 
     #[test]
@@ -469,6 +548,6 @@ mod tests {
             "[v0]".to_string(),
             "trimmed.mp4".to_string(),
         ];
-        assert!(validate_ffmpeg_args(&args).is_ok());
+        assert!(validate_ffmpeg_args_scoped(&args, None, &[]).is_ok());
     }
 }

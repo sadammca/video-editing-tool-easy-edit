@@ -1,4 +1,4 @@
-# Build and Installation — Video Studio 0.1.0
+# Build and Installation — Easy Editing 0.1.0
 
 Only the commands marked **Executed** were run during Phase 10 (macOS 15.x arm64, Node v24.23.0, pnpm 12.26.0). Everything else is documented intent and is marked **Not executed**.
 
@@ -41,11 +41,21 @@ pnpm desktop:build      # tauri build
 
 - `pnpm build:desktop` is executable without Rust; see the audit for the result. `out/` excludes the 32 MB ffmpeg.wasm.
 - `pnpm rust:*`, `desktop:dev` and `desktop:build` were **not executed** (no toolchain). The Rust changes made in Phase 10 are therefore uncompiled.
-- **Installers cannot currently be produced**: `src-tauri/tauri.conf.json` has `"bundle": {"active": false}`, `src-tauri/icons/` is empty and there is no `Cargo.lock`. Enabling bundling requires application icons, a committed `Cargo.lock`, a decision on bundling FFmpeg (and its licence), and code signing/notarisation decisions. No installer is claimed for any platform.
+- **Bundling enabled in config** (`bundle.active: true`) with placeholder icons under `src-tauri/icons/` and favicons in `public/`. Producing a real installer still requires: Rust toolchain, a committed `Cargo.lock` (`cargo generate-lockfile`), FFmpeg strategy (PATH vs sidecar + licence), and code signing/notarisation. **No installer artifact was produced in this environment** (no `cargo`/`rustc`).
 
 ## 4. Version and release naming
 
 The single version is **0.1.0** (see `VERSION.md`). It must match in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and `src/config/app.ts`; `tests/unit/version-consistency.test.ts` enforces this. Use semantic versioning; release candidates use a `-rc.N` suffix (for example `0.1.0-rc.1`) applied to all four files together.
+
+### Tagging a release (after changes are committed)
+
+```bash
+# Ensure working tree is clean and version files match 0.1.0
+git tag -a v0.1.0 -m "Easy Editing 0.1.0 sale-readiness pre-release"
+git push origin v0.1.0   # only when intentionally publishing the tag
+```
+
+Do not tag until licence `[COPYRIGHT_HOLDER]` is filled if the tag is meant for commercial distribution.
 
 ## 5. Clean-install verification
 
@@ -58,7 +68,7 @@ The single version is **0.1.0** (see `VERSION.md`). It must match in `package.js
 
 ## 6. Update strategy
 
-Video Studio has **no automatic updater and no cloud component**, by design.
+Easy Editing has **no automatic updater and no cloud component**, by design.
 
 - **Web build:** users get a new version when they load the newly deployed build. Project files are versioned JSON; `ProjectMigrationService` migrates older `project.json` files on open, and the pre-restore snapshot/backups protect existing projects. Browser-stored projects survive a redeploy because OPFS belongs to the origin, not the build.
 - **Desktop build (when it exists):** manual download and reinstall. Project folders are outside the app bundle and are untouched by reinstalling. Do not enable the Tauri updater plugin: it contacts a remote server and is outside the local-first constraint.

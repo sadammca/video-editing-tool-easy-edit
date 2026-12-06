@@ -25,7 +25,7 @@ Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`, optional `-rc.N` / `-beta.N` suf
 
 ## Where it is shown
 
-Settings -> "About Video Studio" shows the version, build target (web or desktop) and channel. `app_info` in the Rust backend reports the Cargo package version on desktop (unverified: not compiled).
+Settings -> "About Easy Editing" shows the version, build target (web or desktop) and channel. `app_info` in the Rust backend reports the Cargo package version on desktop (unverified: not compiled).
 
 ## History
 

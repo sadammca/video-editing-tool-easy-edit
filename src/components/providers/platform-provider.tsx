@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { createPlatformService } from "@/lib/platform";
+import { applyReduceMotion, loadAppPreferences } from "@/lib/preferences/app-preferences";
 import type { PlatformService } from "@/types";
 
 import { PlatformContext, type PlatformContextValue } from "./platform-context";
@@ -21,6 +22,10 @@ export function PlatformProvider({ children }: PlatformProviderProps) {
   const [service, setService] = useState<PlatformService | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    applyReduceMotion(loadAppPreferences().reduceMotion);
+  }, []);
 
   useEffect(() => {
     let active = true;

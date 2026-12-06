@@ -411,7 +411,7 @@ function parseClip(
         watermarkKind: oneOf(source.watermarkKind, ["image", "logo", "text"] as const, "text"),
         visible: boolean(source.visible, true),
         mediaId: typeof source.mediaId === "string" && source.mediaId.length > 0 ? source.mediaId : null,
-        text: typeof source.text === "string" ? source.text : "© Video Studio",
+        text: typeof source.text === "string" ? source.text : "© Easy Editing",
         fontFamily: string(source.fontFamily, "Inter"),
         fontSize: Math.max(8, Math.min(240, number(source.fontSize, 36))),
         fontWeight: oneOf(source.fontWeight, ["300", "400", "500", "600", "700"] as const, "600"),

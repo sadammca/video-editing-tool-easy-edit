@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use commands::export::{
     cancel_export, export_capabilities, get_export_progress, pick_export_destination,
-    start_export, ExportManager,
+    probe_has_audio_stream, start_export, ExportManager,
 };
 use commands::files::{
     copy_file, delete_entry, ensure_directory, file_exists, list_directory, read_binary_file,
@@ -17,8 +17,8 @@ use commands::projects::{
     delete_project, list_projects, open_output_location, read_project, write_project,
 };
 use commands::workspace::{
-    app_info, clear_last_workspace, get_last_workspace, initialize_workspace, select_workspace,
-    set_last_workspace, validate_workspace, WorkspaceState,
+    app_info, approve_media_path, clear_last_workspace, get_last_workspace, initialize_workspace,
+    select_workspace, set_last_workspace, validate_workspace, WorkspaceState,
 };
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -34,8 +34,10 @@ pub fn run() {
             clear_last_workspace,
             validate_workspace,
             initialize_workspace,
+            approve_media_path,
             export_capabilities,
             pick_export_destination,
+            probe_has_audio_stream,
             start_export,
             get_export_progress,
             cancel_export,
@@ -55,5 +57,5 @@ pub fn run() {
             open_output_location,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Video Studio desktop shell");
+        .expect("error while running Easy Editing desktop shell");
 }

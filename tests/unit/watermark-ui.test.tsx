@@ -85,7 +85,7 @@ function makePlatform(
       isAvailable: () => false,
       start: vi.fn(async () => ({ jobId: "job-1" })),
     },
-    getAppInfo: vi.fn(async () => ({ name: "Video Studio", version: "0.1.0" })),
+    getAppInfo: vi.fn(async () => ({ name: "Easy Editing", version: "0.1.0" })),
   };
 }
 

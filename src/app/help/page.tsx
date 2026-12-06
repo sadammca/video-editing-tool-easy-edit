@@ -28,10 +28,10 @@ const FAQ = [
   {
     question: "Where are my files stored?",
     answer:
-      "Everything stays in the local workspace you selected. Video Studio never uploads media to a server.",
+      "Everything stays in the local workspace you selected. Easy Editing never uploads media to a server.",
   },
   {
-    question: "Can I use Video Studio in the browser?",
+    question: "Can I use Easy Editing in the browser?",
     answer:
       "Yes. The browser build stores projects and imported media in browser storage (or a folder you choose) and exports with ffmpeg.wasm in the tab. Nothing is uploaded. Clearing the site's data removes browser-stored projects.",
   },
@@ -58,7 +58,7 @@ export default function HelpPage() {
     <div className="max-w-3xl space-y-6">
       <PageHeader
         title="Help & Support"
-        description="Learn the basics of the local-first Video Studio workflow."
+        description="Learn the basics of the local-first Easy Editing workflow."
       />
 
       <Card>
@@ -71,7 +71,7 @@ export default function HelpPage() {
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-text-secondary">
           <p>
-            Video Studio is a local-first video editing workspace. Media library, trimming,
+            Easy Editing is a local-first video editing workspace. Media library, trimming,
             watermark, branding, text, audio and effects all live inside a single editor — none of
             them are separate applications.
           </p>

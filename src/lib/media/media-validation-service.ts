@@ -213,7 +213,18 @@ export function canonicalMimeForExtension(extension: string): string {
   return CANONICAL_MIME[extension.toLowerCase()] ?? "application/octet-stream";
 }
 
-export const MEDIA_ACCEPT_ATTRIBUTE = Object.values(SUPPORTED_EXTENSIONS)
-  .flat()
-  .map((extension) => `.${extension}`)
-  .join(",");
+function acceptForExtensions(extensions: readonly string[]): string {
+  return extensions.map((extension) => `.${extension}`).join(",");
+}
+
+export const MEDIA_ACCEPT_ATTRIBUTE = acceptForExtensions(
+  Object.values(SUPPORTED_EXTENSIONS).flat(),
+);
+
+/** File picker `accept` for one media kind, or every supported kind when `"all"`. */
+export function mediaAcceptAttributeFor(kind: MediaKind | "all"): string {
+  if (kind === "all") {
+    return MEDIA_ACCEPT_ATTRIBUTE;
+  }
+  return acceptForExtensions(SUPPORTED_EXTENSIONS[kind]);
+}

@@ -154,7 +154,7 @@ function buildMockEnvironment(initialConfigs: ProjectConfig[]) {
       isAvailable: () => false,
       start: async () => ({ jobId: "none" }),
     },
-    getAppInfo: async () => ({ name: "Video Studio", version: "0.1.0" }),
+    getAppInfo: async () => ({ name: "Easy Editing", version: "0.1.0" }),
   };
 
   return { fs, service };

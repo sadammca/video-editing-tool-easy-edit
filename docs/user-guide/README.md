@@ -1,10 +1,10 @@
-# Video Studio User Guide
+# Easy Editing User Guide
 
-Video Studio 0.1.0 is a **pre-release**. This guide describes only features that exist in this build. Where something is not available, it says so.
+Easy Editing 0.1.0 is a **pre-release**. This guide describes only features that exist in this build. Where something is not available, it says so.
 
 | Guide | Topic |
 |-------|-------|
-| [getting-started.md](getting-started.md) | What Video Studio is and the editor layout |
+| [getting-started.md](getting-started.md) | What Easy Editing is and the editor layout |
 | [installation.md](installation.md) | Running it (browser today; desktop not yet available) |
 | [create-first-project.md](create-first-project.md) | From new project to exported video |
 | [import-media.md](import-media.md) | Supported files and limits |

@@ -48,7 +48,7 @@ function defaultBatchPreset(): WatermarkPreset {
     name: "Quick Text Watermark",
     watermarkKind: "text",
     mediaId: null,
-    text: "© Video Studio",
+    text: "© Easy Editing",
     fontFamily: "Inter",
     fontSize: 36,
     fontWeight: "600",

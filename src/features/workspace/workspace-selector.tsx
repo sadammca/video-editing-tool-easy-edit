@@ -41,8 +41,8 @@ export function WorkspaceSelector() {
           </CardTitle>
           <CardDescription>
             {canPick
-              ? "Select a folder to store projects and imports, or keep using managed browser storage. Video Studio keeps all data local."
-              : "Video Studio stores the workspace in this browser. Import local media from the editor; nothing is uploaded."}
+              ? "Select a folder to store projects and imports, or keep using managed browser storage. Easy Editing keeps all data local."
+              : "Easy Editing stores the workspace in this browser. Import local media from the editor; nothing is uploaded."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

@@ -1,13 +1,13 @@
 ---
 name: image-to-video-composition
-description: Extend or modify the Video Studio composition model, timeline operations, deterministic animations, overlays, audio fades, or synchronized preview.
+description: Extend or modify the Easy Editing composition model, timeline operations, deterministic animations, overlays, audio fades, or synchronized preview.
 ---
 
 # Image-to-Video Composition Workflow
 
 ## When to Use
 
-Use when adding timeline clip types, animation presets, transitions, transform controls, overlays, or preview layers in Video Studio.
+Use when adding timeline clip types, animation presets, transitions, transform controls, overlays, or preview layers in Easy Editing.
 
 ## Steps
 

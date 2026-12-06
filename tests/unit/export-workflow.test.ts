@@ -51,7 +51,7 @@ function buildFullComposition() {
   }).composition;
   comp = addTextClip(comp, {
     trackId: "track-text",
-    text: "Video Studio",
+    text: "Easy Editing",
     startMs: 500,
     durationMs: 2500,
   }).composition;
@@ -308,5 +308,36 @@ describe("export render plan and workflow", () => {
     expect(buildExportFilename("My Summer Trip!", "mp4")).toBe("My-Summer-Trip!.mp4");
     expect(estimateRemainingSeconds(0, 5000, null)).toBeNull();
     expect(estimateRemainingSeconds(0, 5000, 50)).toBe(5);
+  });
+
+  it("preserves startMs gaps between image scenes in the render plan (F-5)", () => {
+    let comp = createTestComposition();
+    const first = addImageClip(comp, {
+      mediaId: "img-1",
+      label: "One",
+      trackId: "track-images",
+      startMs: 0,
+      durationMs: 2000,
+    });
+    comp = first.composition;
+    const second = addImageClip(comp, {
+      mediaId: "img-2",
+      label: "Two",
+      trackId: "track-images",
+      startMs: 5000,
+      durationMs: 2000,
+    });
+    comp = second.composition;
+
+    const plan = buildRenderPlan({
+      composition: comp,
+      mediaItems: [createMediaReference("img-1", "image"), createMediaReference("img-2", "image")],
+      outputPath: "/workspace/Exports/gap.mp4",
+      workspaceRoot: "/workspace",
+    });
+
+    // Second scene begins at 5s — stream offset must appear (not back-to-back concat at 2s).
+    expect(plan.filterComplex).toContain("5.0000/TB");
+    expect(plan.durationMs).toBeGreaterThanOrEqual(7000);
   });
 });

@@ -1,4 +1,4 @@
-# Final Release Audit — Video Studio 0.1.0 (Phase 10)
+# Final Release Audit — Easy Editing 0.1.0 (Phase 10)
 
 Date: 2026-12-05. Environment: macOS 15.x (Darwin 24.6.0) arm64, Node v24.23.0, pnpm 12.26.0, Chrome (system stable) and Playwright Chromium. **No Rust toolchain, so the desktop app was never compiled or run.**
 

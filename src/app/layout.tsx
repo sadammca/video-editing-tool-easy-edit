@@ -16,6 +16,9 @@ export const metadata: Metadata = {
   },
   description: APP_CONFIG.description,
   applicationName: APP_CONFIG.name,
+  icons: {
+    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }, { url: "/favicon.png", sizes: "32x32" }],
+  },
 };
 
 export const viewport: Viewport = {

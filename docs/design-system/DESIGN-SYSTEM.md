@@ -1,4 +1,4 @@
-# Video Studio Design System
+# Easy Editing Design System
 
 Single source of truth for the interface foundation. Tokens live in
 `src/app/globals.css`; primitives live in `src/components/ui/`. Components must

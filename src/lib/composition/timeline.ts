@@ -585,7 +585,7 @@ export function addWatermarkClip(
           ? "Logo Watermark"
           : "Image Watermark"),
     mediaId: input.mediaId ?? null,
-    text: input.text ?? "© Video Studio",
+    text: input.text ?? "© Easy Editing",
     fontFamily: "Inter",
     fontSize: 36,
     fontWeight: "600",

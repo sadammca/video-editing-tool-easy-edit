@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
+use crate::commands::workspace::WorkspaceState;
+use crate::security::ensure_path_allowed;
 use crate::storage::{write_atomic_bytes, write_atomic_text};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,9 +30,15 @@ fn ensure_valid_path(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn scoped_path(path: &str, state: &WorkspaceState) -> Result<PathBuf, String> {
+    ensure_valid_path(path)?;
+    let root = state.current_root_opt()?;
+    let approved = state.approved_paths_snapshot()?;
+    ensure_path_allowed(path, root.as_deref(), &approved)
+}
+
 /// Refuses to recursively delete filesystem roots and very shallow paths such as
-/// `/`, `C:\` or `/Users`. This is a last-resort guard, NOT workspace scoping:
-/// the webview can still ask to delete any deeper path (see security audit S-1).
+/// `/`, `C:\` or `/Users`. Combined with workspace scoping (S-1).
 fn ensure_not_shallow(path: &Path) -> Result<(), String> {
     let depth = path
         .components()
@@ -46,29 +54,28 @@ fn ensure_not_shallow(path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn file_exists(path: String) -> bool {
-    if ensure_valid_path(&path).is_err() {
-        return false;
-    }
-    Path::new(&path).exists()
+pub fn file_exists(path: String, state: tauri::State<'_, WorkspaceState>) -> bool {
+    scoped_path(&path, &state).map(|p| p.exists()).unwrap_or(false)
 }
 
 #[tauri::command]
-pub fn ensure_directory(path: String) -> Result<(), String> {
-    ensure_valid_path(&path)?;
-    fs::create_dir_all(&path)
-        .map_err(|err| format!("Failed to create directory '{path}': {err}"))
+pub fn ensure_directory(path: String, state: tauri::State<'_, WorkspaceState>) -> Result<(), String> {
+    let target = scoped_path(&path, &state)?;
+    fs::create_dir_all(&target)
+        .map_err(|err| format!("Failed to create directory '{}': {err}", target.display()))
 }
 
 #[tauri::command]
-pub fn list_directory(path: String) -> Result<Vec<FileEntry>, String> {
-    ensure_valid_path(&path)?;
-    let dir = Path::new(&path);
+pub fn list_directory(
+    path: String,
+    state: tauri::State<'_, WorkspaceState>,
+) -> Result<Vec<FileEntry>, String> {
+    let dir = scoped_path(&path, &state)?;
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
-    let read = fs::read_dir(dir)
-        .map_err(|err| format!("Failed to list directory '{path}': {err}"))?;
+    let read = fs::read_dir(&dir)
+        .map_err(|err| format!("Failed to list directory '{}': {err}", dir.display()))?;
     let mut entries = Vec::new();
     for item in read.flatten() {
         let entry_path = item.path();
@@ -95,58 +102,76 @@ pub fn list_directory(path: String) -> Result<Vec<FileEntry>, String> {
 }
 
 #[tauri::command]
-pub fn read_text_file(path: String) -> Result<String, String> {
-    ensure_valid_path(&path)?;
-    fs::read_to_string(&path)
-        .map_err(|err| format!("Failed to read file '{path}': {err}"))
+pub fn read_text_file(path: String, state: tauri::State<'_, WorkspaceState>) -> Result<String, String> {
+    let target = scoped_path(&path, &state)?;
+    fs::read_to_string(&target)
+        .map_err(|err| format!("Failed to read file '{}': {err}", target.display()))
 }
 
 #[tauri::command]
-pub fn write_text_file(path: String, contents: String) -> Result<(), String> {
-    ensure_valid_path(&path)?;
-    write_atomic_text(Path::new(&path), &contents)
+pub fn write_text_file(
+    path: String,
+    contents: String,
+    state: tauri::State<'_, WorkspaceState>,
+) -> Result<(), String> {
+    let target = scoped_path(&path, &state)?;
+    write_atomic_text(&target, &contents)
 }
 
 #[tauri::command]
-pub fn read_binary_file(path: String) -> Result<Vec<u8>, String> {
-    ensure_valid_path(&path)?;
-    fs::read(&path).map_err(|err| format!("Failed to read binary file '{path}': {err}"))
+pub fn read_binary_file(
+    path: String,
+    state: tauri::State<'_, WorkspaceState>,
+) -> Result<Vec<u8>, String> {
+    let target = scoped_path(&path, &state)?;
+    fs::read(&target).map_err(|err| format!("Failed to read binary file '{}': {err}", target.display()))
 }
 
 #[tauri::command]
-pub fn write_binary_file(path: String, data: Vec<u8>) -> Result<(), String> {
-    ensure_valid_path(&path)?;
-    write_atomic_bytes(Path::new(&path), &data)
+pub fn write_binary_file(
+    path: String,
+    data: Vec<u8>,
+    state: tauri::State<'_, WorkspaceState>,
+) -> Result<(), String> {
+    let target = scoped_path(&path, &state)?;
+    write_atomic_bytes(&target, &data)
 }
 
 #[tauri::command]
-pub fn copy_file(from_path: String, to_path: String) -> Result<(), String> {
-    ensure_valid_path(&from_path)?;
-    ensure_valid_path(&to_path)?;
-    let target = Path::new(&to_path);
+pub fn copy_file(
+    from_path: String,
+    to_path: String,
+    state: tauri::State<'_, WorkspaceState>,
+) -> Result<(), String> {
+    let from = scoped_path(&from_path, &state)?;
+    let target = scoped_path(&to_path, &state)?;
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("Failed to prepare target directory: {err}"))?;
     }
-    fs::copy(&from_path, target)
-        .map_err(|err| format!("Failed to copy '{from_path}' to '{to_path}': {err}"))?;
+    fs::copy(&from, &target).map_err(|err| {
+        format!(
+            "Failed to copy '{}' to '{}': {err}",
+            from.display(),
+            target.display()
+        )
+    })?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn delete_entry(path: String) -> Result<(), String> {
-    ensure_valid_path(&path)?;
-    let target = Path::new(&path);
-    ensure_not_shallow(target)?;
+pub fn delete_entry(path: String, state: tauri::State<'_, WorkspaceState>) -> Result<(), String> {
+    let target = scoped_path(&path, &state)?;
+    ensure_not_shallow(&target)?;
     if !target.exists() {
         return Ok(());
     }
     if target.is_dir() {
-        fs::remove_dir_all(target)
-            .map_err(|err| format!("Failed to delete directory '{path}': {err}"))
+        fs::remove_dir_all(&target)
+            .map_err(|err| format!("Failed to delete directory '{}': {err}", target.display()))
     } else {
-        fs::remove_file(target)
-            .map_err(|err| format!("Failed to delete file '{path}': {err}"))
+        fs::remove_file(&target)
+            .map_err(|err| format!("Failed to delete file '{}': {err}", target.display()))
     }
 }
 

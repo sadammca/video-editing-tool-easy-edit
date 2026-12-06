@@ -1,0 +1,16 @@
+Copyright (c) [COPYRIGHT_HOLDER]. All rights reserved.
+
+Easy Editing application source code and product branding are proprietary.
+See docs/release/licence-decision.md for the sale-readiness licensing strategy.
+
+Until [COPYRIGHT_HOLDER] is replaced with the legal name of the project owner
+(or their assignee):
+
+  - This software is provided for local evaluation only.
+  - No licence is granted to redistribute, sublicense, or sell the application
+    binaries or source except under a separate written agreement with the owner.
+  - Third-party components retain their own licences (see THIRD_PARTY_NOTICES.md).
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.

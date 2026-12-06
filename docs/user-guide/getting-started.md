@@ -1,6 +1,6 @@
 # Getting started
 
-Video Studio is a local-first video editor. There are no accounts and nothing is uploaded. Your projects and imported media stay on your device.
+Easy Editing is a local-first video editor. There are no accounts and nothing is uploaded. Your projects and imported media stay on your device.
 
 ## The screens
 

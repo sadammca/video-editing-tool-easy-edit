@@ -23,6 +23,12 @@ import type { FrameRate, ResolutionId } from "@/features/projects/types";
 import { usePlatform } from "@/hooks/use-platform";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { cleanupTrackedTempFiles } from "@/lib/media/temp-file-service";
+import {
+  applyReduceMotion,
+  loadAppPreferences,
+  saveAppPreferences,
+  type AppPreferences,
+} from "@/lib/preferences/app-preferences";
 import { buildWorkspaceLayout } from "@/lib/workspace/workspace-layout";
 import type { AppInfo } from "@/types";
 
@@ -45,9 +51,7 @@ export function SettingsOverview() {
   const { service } = usePlatform();
   const { workspace, status, changeWorkspace } = useWorkspace();
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
-  const [defaultResolution, setDefaultResolution] = useState<ResolutionId>("1080p");
-  const [defaultFrameRate, setDefaultFrameRate] = useState<FrameRate>(30);
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const [prefs, setPrefs] = useState<AppPreferences>(() => loadAppPreferences());
   const [cleaning, setCleaning] = useState(false);
   const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
   const env = getPublicEnv();
@@ -69,6 +73,17 @@ export function SettingsOverview() {
       active = false;
     };
   }, [service]);
+
+  const updatePrefs = (patch: Partial<AppPreferences>) => {
+    setPrefs((current) => {
+      const next = { ...current, ...patch };
+      saveAppPreferences(next);
+      if (patch.reduceMotion !== undefined) {
+        applyReduceMotion(next.reduceMotion);
+      }
+      return next;
+    });
+  };
 
   if (!service) {
     return null;
@@ -152,7 +167,7 @@ export function SettingsOverview() {
             <Moon className="h-4 w-4 text-primary" aria-hidden />
             Application appearance
           </CardTitle>
-          <CardDescription>Video Studio uses a dark, desktop-first interface.</CardDescription>
+          <CardDescription>Easy Editing uses a dark, desktop-first interface.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center justify-between">
@@ -168,11 +183,11 @@ export function SettingsOverview() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium">Reduce motion</p>
-              <p className="text-xs text-text-muted">Minimize interface animations.</p>
+              <p className="text-xs text-text-muted">Minimize interface animations. Saved in this browser.</p>
             </div>
             <Switch
-              checked={reduceMotion}
-              onCheckedChange={setReduceMotion}
+              checked={prefs.reduceMotion}
+              onCheckedChange={(checked) => updatePrefs({ reduceMotion: checked })}
               aria-label="Reduce motion"
             />
           </div>
@@ -182,7 +197,9 @@ export function SettingsOverview() {
       <Card>
         <CardHeader>
           <CardTitle>Project defaults</CardTitle>
-          <CardDescription>Preview of planned defaults. Not connected to new projects yet.</CardDescription>
+          <CardDescription>
+            Applied when you open New project. Saved in this browser&apos;s local storage.
+          </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -190,8 +207,10 @@ export function SettingsOverview() {
               Default resolution
             </span>
             <Select
-              value={defaultResolution}
-              onValueChange={(value) => setDefaultResolution(value as ResolutionId)}
+              value={prefs.defaultResolution}
+              onValueChange={(value) =>
+                updatePrefs({ defaultResolution: value as ResolutionId })
+              }
             >
               <SelectTrigger aria-label="Default resolution">
                 <SelectValue />
@@ -210,8 +229,10 @@ export function SettingsOverview() {
               Default frame rate
             </span>
             <Select
-              value={String(defaultFrameRate)}
-              onValueChange={(value) => setDefaultFrameRate(Number(value) as FrameRate)}
+              value={String(prefs.defaultFrameRate)}
+              onValueChange={(value) =>
+                updatePrefs({ defaultFrameRate: Number(value) as FrameRate })
+              }
             >
               <SelectTrigger aria-label="Default frame rate">
                 <SelectValue />
@@ -225,10 +246,6 @@ export function SettingsOverview() {
               </SelectContent>
             </Select>
           </div>
-          <p className="text-xs text-text-muted sm:col-span-2">
-            These choices are not saved and do not change new projects. Set resolution and frame rate in
-            each project&apos;s settings instead.
-          </p>
         </CardContent>
       </Card>
 
@@ -270,7 +287,7 @@ export function SettingsOverview() {
             <Info className="h-4 w-4 text-primary" aria-hidden />
             Application information
           </CardTitle>
-          <CardDescription>{appInfo?.name ?? "Video Studio"}</CardDescription>
+          <CardDescription>{appInfo?.name ?? "Easy Editing"}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-2">
@@ -304,7 +321,7 @@ export function SettingsOverview() {
 
       <Card>
         <CardHeader>
-          <CardTitle>About Video Studio</CardTitle>
+          <CardTitle>About Easy Editing</CardTitle>
           <CardDescription>Local-first video editor. Nothing is uploaded.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-xs text-text-secondary">
@@ -318,9 +335,15 @@ export function SettingsOverview() {
               {env.buildTarget} · {env.appEnv}
             </dd>
             <dt className="text-text-muted">Copyright</dt>
-            <dd>Copyright holder not yet specified by the project owner.</dd>
+            <dd>
+              [COPYRIGHT_HOLDER] — replace in LICENSE when the owner names the legal entity. See
+              docs/release/licence-decision.md.
+            </dd>
             <dt className="text-text-muted">Licence</dt>
-            <dd>No application licence has been selected yet.</dd>
+            <dd>
+              Proprietary (all rights reserved) strategy for the application; browser build also
+              distributes GPL ffmpeg.wasm — see THIRD_PARTY_NOTICES.md.
+            </dd>
           </dl>
           <div>
             <p className="font-medium text-text-secondary">Third-party components</p>
@@ -331,7 +354,7 @@ export function SettingsOverview() {
               <li>FFmpeg executable — desktop renderer, supplied by you (not bundled)</li>
             </ul>
             <p className="mt-1 text-text-muted">
-              Full notices: docs/release/third-party-licenses.md in the source repository.
+              Full notices: THIRD_PARTY_NOTICES.md and docs/release/third-party-licenses.md.
             </p>
           </div>
         </CardContent>

@@ -1,4 +1,4 @@
-# Security Audit — Video Studio 0.1.0
+# Security Audit — Easy Editing 0.1.0
 
 Audit date: 2026-12-05. Method: manual source review of `src-tauri/` and the browser export path, `pnpm audit`, and runtime experiments in Chrome. **No Rust code was compiled or executed** (no `cargo`/`rustc` installed), so every Rust finding and every Rust change below is **unverified at runtime**.
 
@@ -8,15 +8,15 @@ Severity: **Blocker** = must be fixed before a production release. **High / Medi
 
 | ID | Area | Severity | Status |
 |----|------|----------|--------|
-| S-1 | Filesystem commands accept any absolute path | **Blocker** | Open (partially mitigated, see below) |
-| S-2 | Webview controls the entire FFmpeg argument list and output destination | **Blocker** | Open |
+| S-1 | Filesystem commands accept any absolute path | **Blocker** | Fixed in source (workspace + approved-path scope); **unverified** (no Rust toolchain here) |
+| S-2 | Webview controls the entire FFmpeg argument list and output destination | **Blocker** | Fixed in source (allowlist, protocol whitelist, Exports/ destination scope); **unverified** |
 | S-3 | `open_output_location` could launch files | High | Fixed in source, unverified (not compiled) |
 | S-4 | FFmpeg stderr piped but never drained (hang) | High | Fixed in source, unverified |
 | S-5 | Cancel before spawn / between spawn and registration ignored | Medium | Fixed in source, unverified |
 | S-6 | `ensure_valid_path` used string matching (missed `..\` on Windows) | Medium | Fixed in source, unverified |
 | S-7 | `delete_entry` could recursively delete shallow paths (e.g. `/Users`) | Medium | Mitigated in source, unverified |
 | S-8 | CSP not verified against the real Tauri build | Medium | Unverified |
-| S-9 | FFmpeg resolved from `PATH` | Medium | Open (documented) |
+| S-9 | FFmpeg resolved from `PATH` | Medium | Partially mitigated (version line reported in capabilities; still not bundled as sidecar) |
 | S-10 | No application icons / `bundle.active=false` | Low (release) | Open |
 | S-11 | Drawtext text escaping (apostrophe / `%`) | Medium (correctness) | **Fixed and verified** (D-02) |
 | S-12 | Dependencies | — | **Verified clean** |
@@ -37,7 +37,7 @@ Impact: any script injection into the webview (XSS, a compromised npm dependency
 
 Mitigations added (unverified): component-based `..` rejection; `delete_entry` refuses paths with fewer than three normal components (`/`, `C:\`, `/Users`, home directories).
 
-Required fix before production: the Rust side must hold the active workspace root (set only by `select_workspace`/`initialize_workspace`) plus a set of user-approved media paths (from the native file picker), and reject every other path.
+**Mitigation (2026-12-06, unverified at runtime):** `WorkspaceState` holds the active root and `approved_paths`. Every filesystem command in `files.rs` calls `ensure_path_allowed`. `approve_media_path` registers external media. Still requires `pnpm rust:test` / desktop run to verify.
 
 ### S-2 Webview-controlled FFmpeg arguments and destination — Blocker
 
@@ -49,7 +49,7 @@ Required fix before production: the Rust side must hold the active workspace roo
 
 `Command::new("ffmpeg").args(...)` is used, so there is **no shell** and no shell-injection; the risk is FFmpeg option/IO abuse, not command injection.
 
-Required fix: the Rust side should accept a typed render plan (inputs as workspace/approved paths, filter graph, codec options) and build the argument vector itself, with an allowlist of options and protocols (`-protocol_whitelist file`), and scope `destination` to the workspace `Exports/` folder or a path chosen through a native save dialog.
+**Mitigation (2026-12-06, unverified at runtime):** `validate_ffmpeg_args_scoped` allowlists flags, rejects non-file `-i` protocols, injects `-protocol_whitelist file,crypto`, scopes every `-i` and temp output to the workspace/approved set, and forces `destination` under `<workspace>/Exports`. Full typed rebuild of the argv in Rust remains a future hardening step.
 
 ### S-3 `open_output_location` — High (fixed in source, unverified)
 

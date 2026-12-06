@@ -4,7 +4,7 @@
  */
 
 export const APP_CONFIG = {
-  name: "Video Studio",
+  name: "Easy Editing",
   shortName: "VideoStudio",
   description: "Local-first video editing workspace",
   version: "0.1.0",

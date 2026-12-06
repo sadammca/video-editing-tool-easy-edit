@@ -10,6 +10,8 @@ use crate::workspace::{initialize_workspace_dirs, inspect_workspace_dirs};
 #[derive(Default)]
 pub struct WorkspaceState {
     pub root: Mutex<Option<PathBuf>>,
+    /// Absolute files/directories granted via native pickers for external media.
+    pub approved_paths: Mutex<Vec<PathBuf>>,
 }
 
 impl WorkspaceState {
@@ -21,6 +23,22 @@ impl WorkspaceState {
         guard
             .clone()
             .ok_or_else(|| "No desktop workspace selected or initialized yet.".to_string())
+    }
+
+    pub fn current_root_opt(&self) -> Result<Option<PathBuf>, String> {
+        let guard = self
+            .root
+            .lock()
+            .map_err(|_| "Workspace lock poisoned.".to_string())?;
+        Ok(guard.clone())
+    }
+
+    pub fn approved_paths_snapshot(&self) -> Result<Vec<PathBuf>, String> {
+        let guard = self
+            .approved_paths
+            .lock()
+            .map_err(|_| "Workspace lock poisoned.".to_string())?;
+        Ok(guard.clone())
     }
 
     pub fn set_root(&self, path: PathBuf) -> Result<(), String> {
@@ -38,6 +56,25 @@ impl WorkspaceState {
             .lock()
             .map_err(|_| "Workspace lock poisoned.".to_string())?;
         *guard = None;
+        let mut approved = self
+            .approved_paths
+            .lock()
+            .map_err(|_| "Workspace lock poisoned.".to_string())?;
+        approved.clear();
+        Ok(())
+    }
+
+    pub fn approve_path(&self, path: PathBuf) -> Result<(), String> {
+        if !path.is_absolute() {
+            return Err("Approved media paths must be absolute.".to_string());
+        }
+        let mut guard = self
+            .approved_paths
+            .lock()
+            .map_err(|_| "Workspace lock poisoned.".to_string())?;
+        if !guard.iter().any(|existing| existing == &path) {
+            guard.push(path);
+        }
         Ok(())
     }
 }
@@ -212,4 +249,13 @@ pub fn select_workspace(
 ) -> Result<Option<WorkspaceInfoPayload>, String> {
     // When native dialog plugins are not bundled, initialize or return the managed workspace root.
     get_last_workspace(app, state)
+}
+
+/// Register an absolute media path chosen outside the workspace (external reference).
+#[tauri::command]
+pub fn approve_media_path(
+    path: String,
+    state: tauri::State<'_, WorkspaceState>,
+) -> Result<(), String> {
+    state.approve_path(PathBuf::from(path))
 }

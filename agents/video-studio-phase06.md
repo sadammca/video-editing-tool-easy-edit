@@ -1,4 +1,4 @@
-# Video Studio Phase 06 Agent Instructions
+# Easy Editing Phase 06 Agent Instructions
 
 ## Watermark & Branding Invariants
 

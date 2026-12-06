@@ -1207,7 +1207,7 @@ function PreviewCanvas({
   project: StudioProject;
   onMediaError?: (message: string) => void;
 }) {
-  const { state } = useEditor();
+  const { state, dispatch } = useEditor();
   const neededIds = useMemo(
     () => collectNeededMediaIds(state.composition, state.playheadMs),
     [state.composition, state.playheadMs],
@@ -1229,6 +1229,10 @@ function PreviewCanvas({
         .filter((clip): clip is AudioClip => clip.type === "audio"),
     [state.composition.tracks],
   );
+
+  const hasTimelineContent =
+    project.mediaItems.length > 0 ||
+    state.composition.tracks.some((track) => track.clips.length > 0);
 
   return (
     <div
@@ -1291,6 +1295,24 @@ function PreviewCanvas({
           onMediaError={onMediaError}
         />
       ))}
+      {!hasTimelineContent ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
+          <div className="pointer-events-auto max-w-sm rounded-lg border border-border bg-surface-1/95 p-4 text-center shadow-lg">
+            <p className="text-sm font-medium text-text-primary">Start your edit</p>
+            <p className="mt-1 text-xs text-text-muted">
+              Import media from the Media Library, then drag clips onto the timeline. Preview and
+              export share the same composition model.
+            </p>
+            <button
+              type="button"
+              className="mt-3 inline-flex h-9 items-center justify-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground"
+              onClick={() => dispatch({ type: "SELECT_TOOL", tool: "media" })}
+            >
+              Open Media Library
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

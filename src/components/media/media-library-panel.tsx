@@ -7,7 +7,7 @@ import {
   AlertTriangle,
   CheckSquare,
   Eye,
-  FileWarning,
+  Files,
   FolderOpen,
   Image as ImageIcon,
   LayoutGrid,
@@ -33,6 +33,7 @@ import type { StudioProject } from "@/features/projects/types";
 import { usePlatform } from "@/hooks/use-platform";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { DEFAULT_BACKGROUND } from "@/lib/composition/defaults";
+import { detachRemovedMedia } from "@/lib/composition/sanitize";
 import {
   addAudioClip,
   addImageClip,
@@ -41,12 +42,17 @@ import {
 } from "@/lib/composition/timeline";
 import { relinkMediaReference } from "@/lib/media/media-relink-service";
 import { importProjectMediaFiles } from "@/lib/media/project-media-import";
-import { MEDIA_ACCEPT_ATTRIBUTE } from "@/lib/media/media-validation-service";
+import {
+  MEDIA_ACCEPT_ATTRIBUTE,
+  mediaAcceptAttributeFor,
+  mediaKindFromExtension,
+} from "@/lib/media/media-validation-service";
 import { cn } from "@/lib/utils";
 import {
   formatFileSize,
   formatMediaDuration,
 } from "@/lib/utilities/format";
+import { extensionOf } from "@/lib/utilities/path";
 import type {
   MediaAvailability,
   MediaKind,
@@ -57,11 +63,29 @@ type MediaFilter = "all" | MediaKind;
 type SortMode = "recent" | "name" | "size";
 
 const FILTERS: { id: MediaFilter; label: string; icon: typeof Video }[] = [
-  { id: "all", label: "All", icon: FileWarning },
+  { id: "all", label: "All", icon: Files },
   { id: "video", label: "Videos", icon: Video },
   { id: "image", label: "Images", icon: ImageIcon },
   { id: "audio", label: "Audio", icon: Music },
 ];
+
+/** Filter and sort media library items by category, search query and sort mode. */
+export function filterMediaLibraryItems(
+  items: readonly MediaReference[],
+  options: { filter: MediaFilter; query: string; sort: SortMode },
+): MediaReference[] {
+  const normalized = options.query.trim().toLowerCase();
+  const filtered = items.filter((item) => {
+    const matchesFilter = options.filter === "all" || item.kind === options.filter;
+    const matchesQuery = !normalized || item.name.toLowerCase().includes(normalized);
+    return matchesFilter && matchesQuery;
+  });
+  return [...filtered].sort((a, b) => {
+    if (options.sort === "name") return a.name.localeCompare(b.name);
+    if (options.sort === "size") return b.sizeBytes - a.sizeBytes;
+    return b.importedAt.localeCompare(a.importedAt);
+  });
+}
 
 const AVAILABILITY_LABEL: Record<MediaAvailability, string> = {
   available: "Available",
@@ -121,28 +145,36 @@ export function MediaLibraryPanel({
     };
   }, [items, service]);
 
-  const visible = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    const filtered = items.filter((item) => {
-      const matchesFilter = filter === "all" || item.kind === filter;
-      const matchesQuery = !normalized || item.name.toLowerCase().includes(normalized);
-      return matchesFilter && matchesQuery;
-    });
-    return [...filtered].sort((a, b) => {
-      if (sort === "name") return a.name.localeCompare(b.name);
-      if (sort === "size") return b.sizeBytes - a.sizeBytes;
-      return b.importedAt.localeCompare(a.importedAt);
-    });
-  }, [items, filter, query, sort]);
+  const visible = useMemo(
+    () => filterMediaLibraryItems(items, { filter, query, sort }),
+    [items, filter, query, sort],
+  );
 
   const countFor = (kind: MediaFilter) =>
     kind === "all" ? items.length : items.filter((item) => item.kind === kind).length;
+
+  // Drop selection for items hidden by the active category/search filter.
+  useEffect(() => {
+    const visibleIds = new Set(visible.map((item) => item.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => visibleIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [visible]);
 
   const toggleSelection = (id: string, additive: boolean) => {
     setSelectedIds((prev) => {
       if (!additive) return [id];
       return prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
     });
+  };
+
+  const importAccept = mediaAcceptAttributeFor(filter);
+  const importKindLabel: Record<MediaFilter, string> = {
+    all: "media",
+    video: "video",
+    image: "image",
+    audio: "audio",
   };
 
   const handleImport = async (files: File[]) => {
@@ -153,12 +185,26 @@ export function MediaLibraryPanel({
     if (files.length === 0) {
       return;
     }
+    // Category tabs also scope the picker; still reject mismatched files if the
+    // OS dialog lets the user choose "All files".
+    const allowed =
+      filter === "all"
+        ? files
+        : files.filter((file) => mediaKindFromExtension(extensionOf(file.name)) === filter);
+    const rejected = filter === "all" ? [] : files.filter((file) => !allowed.includes(file));
+    if (allowed.length === 0) {
+      setError(
+        `Select ${importKindLabel[filter]} files only. Other media types are blocked while this tab is active.`,
+      );
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
     setBusy("Preparing import…");
     setError(null);
     setNotice(null);
     try {
       const outcome = await importProjectMediaFiles({
-        files,
+        files: allowed,
         service,
         workspaceRoot: workspace.rootPath,
         project,
@@ -177,6 +223,9 @@ export function MediaLibraryPanel({
         imported.length ? `Imported ${imported.length} file${imported.length === 1 ? "" : "s"}.` : "",
         outcome.skipped.length ? `${outcome.skipped.length} duplicate skipped.` : "",
         outcome.failed.length ? `${outcome.failed.length} failed.` : "",
+        rejected.length
+          ? `${rejected.length} file${rejected.length === 1 ? "" : "s"} skipped (not ${importKindLabel[filter]}).`
+          : "",
       ].filter(Boolean);
       setNotice(parts.join(" ") || "No files were imported.");
       if (outcome.failed.length > 0) {
@@ -233,29 +282,24 @@ export function MediaLibraryPanel({
     setBusy("Removing media references…");
     setError(null);
     try {
-      // A removed file can no longer be used as the project background.
-      const background = editorState.composition.background;
-      const backgroundRemoved =
-        background.type !== "solid" &&
-        background.mediaId !== null &&
-        removeIds.has(background.mediaId);
-      const composition = backgroundRemoved
-        ? {
-            ...editorState.composition,
-            background: { ...background, type: "solid" as const, mediaId: null },
-          }
-        : editorState.composition;
-      if (backgroundRemoved) {
-        updateComposition(() => composition);
-      }
+      const remainingMedia = project.mediaItems.filter((item) => !removeIds.has(item.id));
+      // Drop timeline clips (and background) that pointed at the removed media so
+      // the timeline does not keep showing the deleted file name.
+      const composition = detachRemovedMedia(
+        editorState.composition,
+        removeIds,
+        remainingMedia,
+      );
+      updateComposition(() => composition);
+      dispatch({ type: "CLEAR_CLIP_SELECTION" });
       await saveProject({
         ...project,
         composition,
-        mediaItems: project.mediaItems.filter((item) => !removeIds.has(item.id)),
+        mediaItems: remainingMedia,
       });
       setSelectedIds([]);
       setNotice(
-        "Removed the media reference. Workspace files are kept; use workspace settings to clean temporary data.",
+        "Removed the media reference and any timeline clips that used it. Workspace files are kept; use workspace settings to clean temporary data.",
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The reference could not be removed.");
@@ -397,18 +441,25 @@ export function MediaLibraryPanel({
           className="h-7 px-2"
           onClick={() => fileInputRef.current?.click()}
           disabled={disabled || Boolean(busy)}
-          title={disabled ? "Open a saved project to import media" : "Import local media"}
+          title={
+            disabled
+              ? "Open a saved project to import media"
+              : filter === "all"
+                ? "Import local video, images or audio"
+                : `Import ${importKindLabel[filter]} files only`
+          }
         >
           <Plus className="h-3.5 w-3.5" aria-hidden />
           Import
         </Button>
         <input
+          key={`import-${filter}`}
           ref={fileInputRef}
           type="file"
-          accept={MEDIA_ACCEPT_ATTRIBUTE}
+          accept={importAccept}
           multiple
           className="hidden"
-          aria-label="Import media files"
+          aria-label={`Import ${importKindLabel[filter]} files`}
           onChange={(event) => void handleImport(Array.from(event.target.files ?? []))}
         />
       </div>
@@ -430,23 +481,28 @@ export function MediaLibraryPanel({
         <div className="flex items-center gap-1" role="tablist" aria-label="Media categories">
           {FILTERS.map((entry) => {
             const Icon = entry.icon;
+            const count = countFor(entry.id);
             return (
               <button
                 key={entry.id}
                 type="button"
                 role="tab"
                 aria-selected={filter === entry.id}
+                aria-controls="media-library-items"
                 onClick={() => setFilter(entry.id)}
+                title={`${entry.label} (${count})`}
                 className={cn(
-                  "flex flex-1 items-center justify-center gap-1 rounded px-1.5 py-1 text-[11px] transition-colors",
+                  "flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded px-1 py-1 text-[10px] transition-colors",
                   filter === entry.id
                     ? "bg-primary/15 text-primary"
                     : "text-text-muted hover:bg-accent hover:text-foreground",
                 )}
               >
-                <Icon className="h-3 w-3" aria-hidden />
-                {entry.label}
-                <span className="sr-only">({countFor(entry.id)})</span>
+                <span className="flex items-center gap-0.5">
+                  <Icon className="h-3 w-3 shrink-0" aria-hidden />
+                  <span className="truncate">{entry.label}</span>
+                </span>
+                <span className="tabular-nums text-[10px] opacity-80">({count})</span>
               </button>
             );
           })}
@@ -487,12 +543,12 @@ export function MediaLibraryPanel({
               <List className="h-3.5 w-3.5" aria-hidden />
             </Button>
           </div>
-          {items.length > 0 ? (
+          {visible.length > 0 ? (
             <Button
               variant="ghost"
               size="sm"
               className="h-7 px-2 text-[11px]"
-              onClick={() => setSelectedIds(items.map((item) => item.id))}
+              onClick={() => setSelectedIds(visible.map((item) => item.id))}
             >
               <CheckSquare className="h-3 w-3" aria-hidden />
               All
@@ -501,7 +557,10 @@ export function MediaLibraryPanel({
         </div>
       </div>
 
-      <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-2">
+      <div
+        id="media-library-items"
+        className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-2"
+      >
         {!project ? (
           <p className="rounded border border-border bg-surface-2 p-3 text-xs text-text-muted">
             Open a saved project to import media. The demo editor does not persist files.

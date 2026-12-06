@@ -1,4 +1,4 @@
-# Feature Acceptance Checklist — Video Studio 0.1.0
+# Feature Acceptance Checklist — Easy Editing 0.1.0
 
 Environment: macOS 15.x arm64, Chrome (system stable) via Playwright and manual scripts, `pnpm dev` web build. **Desktop (Tauri) was not run.** Results: **PASS** (executed with evidence), **PASS (unit)** (covered by automated unit tests only, not manually exercised), **FAIL -> fixed** (defect found and fixed in Phase 10), **BLOCKED** (disabled/limitation), **NOT RUN**.
 

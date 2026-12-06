@@ -1,5 +1,7 @@
 import { APP_CONFIG } from "@/config/app";
+import { markVideoClipsWithoutAudio } from "@/lib/export/browser-render-args";
 import { buildRenderPlan } from "@/lib/export/render-plan";
+import { assertSafeRelativePath, joinWorkspacePath } from "@/lib/utilities/path";
 import {
   UnsupportedOperationError,
   type AppInfo,
@@ -31,8 +33,54 @@ import {
   type WorkspaceService,
   type WorkspaceValidationResult,
 } from "@/types";
+import type { ProjectComposition } from "@/types/composition";
 
 import { invokeCommand } from "./tauri-client";
+
+function resolveDesktopMediaPath(
+  reference: MediaReference,
+  workspaceRoot?: string,
+): string | null {
+  if (reference.sourceKind === "external-reference") {
+    return reference.sourcePath || null;
+  }
+  if (!workspaceRoot) {
+    return reference.sourcePath || reference.relativePath || null;
+  }
+  try {
+    const relative = assertSafeRelativePath(
+      reference.relativePath ?? reference.sourcePath,
+    );
+    return joinWorkspacePath(workspaceRoot, relative);
+  } catch {
+    return null;
+  }
+}
+
+/** Probe video clips so silent files do not reference missing `[N:a]` (F-14). */
+async function compositionWithAudioFlags(
+  composition: ProjectComposition,
+  mediaItems: MediaReference[],
+  workspaceRoot?: string,
+): Promise<ProjectComposition> {
+  const silent = new Set<string>();
+  const videos = mediaItems.filter((item) => item.kind === "video");
+  await Promise.all(
+    videos.map(async (item) => {
+      const path = resolveDesktopMediaPath(item, workspaceRoot);
+      if (!path) return;
+      try {
+        const hasAudio = await invokeCommand<boolean>("probe_has_audio_stream", { path });
+        if (!hasAudio) {
+          silent.add(item.id);
+        }
+      } catch {
+        // If ffprobe fails, leave hasAudioStream unchanged (plan may still fail loudly).
+      }
+    }),
+  );
+  return markVideoClipsWithoutAudio(composition, silent);
+}
 
 /**
  * Desktop adapter. All privileged work crosses the Tauri IPC boundary.
@@ -287,16 +335,20 @@ class DesktopExportService implements ExportService {
           `Local FFmpeg rendering is unavailable (${APP_CONFIG.name}).`,
       );
     }
-    const renderPlan =
-      request.renderPlan ??
-      (request.composition && request.mediaItems && request.destination
-        ? buildRenderPlan({
-            composition: request.composition,
-            mediaItems: request.mediaItems,
-            outputPath: request.destination,
-            workspaceRoot: request.workspaceRoot,
-          })
-        : null);
+    let renderPlan = request.renderPlan ?? null;
+    if (!renderPlan && request.composition && request.mediaItems && request.destination) {
+      const composition = await compositionWithAudioFlags(
+        request.composition,
+        request.mediaItems,
+        request.workspaceRoot,
+      );
+      renderPlan = buildRenderPlan({
+        composition,
+        mediaItems: request.mediaItems,
+        outputPath: request.destination,
+        workspaceRoot: request.workspaceRoot,
+      });
+    }
     return invokeCommand<JobHandle>("start_export", {
       request,
       renderPlan,

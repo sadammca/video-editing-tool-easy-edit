@@ -227,7 +227,7 @@ describe("watermark positioning, types, timeline, and evaluation", () => {
     const text = addWatermarkClip(comp, {
       trackId: "track-watermarks",
       watermarkKind: "text",
-      text: "© Video Studio",
+      text: "© Easy Editing",
       startMs: 1000,
       durationMs: 2000,
       applyToEntireVideo: false,
@@ -260,7 +260,7 @@ describe("watermark positioning, types, timeline, and evaluation", () => {
     expect(plan.filterComplex).toContain("colorchannelmixer=aa=0.700");
     expect(plan.filterComplex).toContain("overlay=");
     expect(plan.filterComplex).toContain("drawbox=");
-    expect(plan.filterComplex).toContain("drawtext=text='© Video Studio'");
+    expect(plan.filterComplex).toContain("drawtext=text='© Easy Editing'");
     expect(plan.filterComplex).toContain("between(t,1.000,3.000)");
   });
 });

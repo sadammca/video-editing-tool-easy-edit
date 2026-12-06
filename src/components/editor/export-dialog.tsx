@@ -584,6 +584,21 @@ export function ExportDialog({
 
                 {showSettings ? (
                   <>
+                    {service?.info.isBrowser ? (
+                      <div
+                        className="flex items-start gap-2 rounded-xl border border-border bg-surface-2 p-3 text-xs text-text-secondary"
+                        role="status"
+                      >
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+                        <div>
+                          <p className="font-medium text-text-primary">Keep this tab open</p>
+                          <p className="mt-0.5 text-text-muted">
+                            Browser export runs in this page with ffmpeg.wasm. Closing or refreshing
+                            the tab cancels the job and discards partial output. MP4 and MOV only.
+                          </p>
+                        </div>
+                      </div>
+                    ) : null}
                     <ExportPresetsPanel
                       activeId={activePreset}
                       disabled={busy}

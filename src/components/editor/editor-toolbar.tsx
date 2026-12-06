@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -25,6 +25,7 @@ import {
 import { BackupManagerDialog } from "@/features/projects/project-dialogs";
 import type { StudioProject } from "@/features/projects/types";
 import { useEditor } from "@/features/video-editor/editor-store";
+import { validateComposition } from "@/lib/composition/validation";
 
 import { ExportDialog } from "./export-dialog";
 import { ProjectSettingsDialog } from "./project-settings-dialog";
@@ -71,6 +72,9 @@ export function EditorToolbar({
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         void saveNow();
+      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y") {
+        event.preventDefault();
+        redo();
       } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         if (event.shiftKey) {
@@ -95,6 +99,18 @@ export function EditorToolbar({
       : effectiveStatus === "error"
         ? "error"
         : "warning";
+
+  const exportValidation = useMemo(
+    () => validateComposition(state.composition, project.mediaItems),
+    [state.composition, project.mediaItems],
+  );
+  const canExport = exportValidation.valid && missingCount === 0;
+  const exportDisabledReason = !canExport
+    ? exportValidation.errors[0]?.message ??
+      (missingCount > 0
+        ? "Relink missing media before exporting."
+        : "Add clips to the timeline before exporting.")
+    : undefined;
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar px-2 sm:gap-3 sm:px-3">
@@ -250,7 +266,9 @@ export function EditorToolbar({
           size="sm"
           className="touch-target"
           onClick={() => setExportOpen(true)}
-          aria-label="Export"
+          disabled={!canExport}
+          aria-label={canExport ? "Export" : `Export unavailable: ${exportDisabledReason}`}
+          title={canExport ? "Export video" : exportDisabledReason}
         >
           <Download className="h-4 w-4" aria-hidden />
           <span className="hidden sm:inline">Export</span>

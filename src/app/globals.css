@@ -382,6 +382,24 @@
     }
   }
 
+  /* Settings → Reduce motion (also respects OS preference above). */
+  html[data-reduce-motion="true"] .export-animate-spin,
+  html[data-reduce-motion="true"] .export-animate-spin-fast,
+  html[data-reduce-motion="true"] .export-animate-strip .export-strip-track,
+  html[data-reduce-motion="true"] .export-animate-float,
+  html[data-reduce-motion="true"] .export-animate-float-delayed,
+  html[data-reduce-motion="true"] .export-animate-float-slow,
+  html[data-reduce-motion="true"] .export-animate-clapper,
+  html[data-reduce-motion="true"] .export-animate-clap-lid,
+  html[data-reduce-motion="true"] .export-animate-download,
+  html[data-reduce-motion="true"] .export-animate-check,
+  html[data-reduce-motion="true"] .export-animate-confetti {
+    animation: none !important;
+  }
+  html[data-reduce-motion="true"] .export-animate-check {
+    stroke-dashoffset: 0;
+  }
+
   .token-sidebar-width {
     width: var(--sidebar-width);
   }

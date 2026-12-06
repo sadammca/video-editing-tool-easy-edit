@@ -7,7 +7,7 @@
 
 ### ADR-001 — Next.js App Router as the primary frontend
 
-- **Context:** Video Studio needs a modern, file-system-routed React framework suitable
+- **Context:** Easy Editing needs a modern, file-system-routed React framework suitable
   for a rich editor UI and statically exportable for a desktop shell.
 - **Decision:** Use **Next.js with the App Router** as the single primary framework.
 - **Consequences:**

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("dashboard renders the local-first shell", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Welcome to Video Studio" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to Easy Editing" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Recent projects" })).toBeVisible();
 });

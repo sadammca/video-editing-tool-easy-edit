@@ -1,4 +1,4 @@
-# Release Readiness Checklist — Video Studio 0.1.0
+# Release Readiness Checklist — Easy Editing 0.1.0
 
 Check an item only with evidence. Status for 0.1.0 as of Phase 10: **NOT READY**. Items marked [x] have evidence in `final-release-audit.md` or `acceptance-checklist.md`.
 

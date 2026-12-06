@@ -1,6 +1,6 @@
 # Project Management Agent
 
-Responsible for Video Studio's local-first project lifecycle UI and state transitions.
+Responsible for Easy Editing's local-first project lifecycle UI and state transitions.
 
 ## Scope & Rules
 
