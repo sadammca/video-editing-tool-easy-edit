@@ -2,6 +2,11 @@
 // this origin (no CDN) and is never bundled. The single-threaded core needs no
 // COOP/COEP headers. @ffmpeg/ffmpeg spawns a module worker, so the ESM build of
 // the core is used; it shares an identical .wasm with the UMD build.
+//
+// Must run before `next build` (see package.json build scripts). Relying on
+// postinstall alone breaks on Vercel when the install cache is restored and
+// lifecycle scripts are skipped — public/ffmpeg is gitignored, so the wasm is
+// missing and export fails with HTTP 404.
 import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +31,13 @@ async function exists(path) {
 }
 
 if (!(await exists(coreDist)) || !(await exists(ffmpegEsm))) {
-  console.warn("[copy-ffmpeg-core] @ffmpeg/core or @ffmpeg/ffmpeg is not installed; skipping.");
-  process.exit(0);
+  console.error(
+    "[copy-ffmpeg-core] @ffmpeg/core or @ffmpeg/ffmpeg is not installed under node_modules.",
+  );
+  console.error(
+    "[copy-ffmpeg-core] Run `pnpm install`, then rebuild. Browser export needs public/ffmpeg/ffmpeg-core.wasm.",
+  );
+  process.exit(1);
 }
 
 await mkdir(libDir, { recursive: true });
@@ -40,7 +50,9 @@ if (await exists(coreMtDist)) {
     await copyFile(join(coreMtDist, name), join(targetMtDir, name));
   }
 } else {
-  console.warn("[copy-ffmpeg-core] @ffmpeg/core-mt is not installed; browser export stays single-threaded.");
+  console.warn(
+    "[copy-ffmpeg-core] @ffmpeg/core-mt is not installed; browser export stays single-threaded.",
+  );
 }
 
 const libFiles = (await readdir(ffmpegEsm)).filter((name) => name.endsWith(".js"));
@@ -48,6 +60,14 @@ for (const name of libFiles) {
   await copyFile(join(ffmpegEsm, name), join(libDir, name));
 }
 
+const wasmStat = await stat(join(targetDir, "ffmpeg-core.wasm"));
+if (wasmStat.size < 1_000_000) {
+  console.error(
+    `[copy-ffmpeg-core] public/ffmpeg/ffmpeg-core.wasm looks truncated (${wasmStat.size} bytes).`,
+  );
+  process.exit(1);
+}
+
 console.warn(
-  `[copy-ffmpeg-core] Copied ffmpeg-core.{js,wasm} and ${libFiles.length} @ffmpeg/ffmpeg modules to public/ffmpeg.`,
+  `[copy-ffmpeg-core] Copied ffmpeg-core.{js,wasm} (${wasmStat.size} bytes) and ${libFiles.length} @ffmpeg/ffmpeg modules to public/ffmpeg.`,
 );

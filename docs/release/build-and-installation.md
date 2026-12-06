@@ -23,7 +23,7 @@ pnpm test:e2e
 pnpm build          # web build (Next.js)
 ```
 
-`postinstall` (`scripts/copy-ffmpeg-core.mjs`) is required for browser export: without `public/ffmpeg/ffmpeg-core.{js,wasm}` and `public/ffmpeg/lib/`, the export dialog cannot render. The script skips with a warning if the packages are absent.
+`postinstall` and the `build` / `build:web` scripts run `scripts/copy-ffmpeg-core.mjs` so browser export works after a fresh clone and on Vercel (where an install-cache hit can skip lifecycle scripts). Without `public/ffmpeg/ffmpeg-core.{js,wasm}` and `public/ffmpeg/lib/`, export fails with HTTP 404. The copy step exits non-zero if `@ffmpeg/core` or `@ffmpeg/ffmpeg` is missing.
 
 Run the web build locally: `pnpm start` (after `pnpm build`) or `pnpm dev` for development. Serve over `http://localhost` or HTTPS: OPFS and WebAssembly instantiation require a secure context. No special response headers (COOP/COEP) are needed: the single-thread ffmpeg core is used.
 
