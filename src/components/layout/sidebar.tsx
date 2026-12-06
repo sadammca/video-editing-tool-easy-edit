@@ -12,6 +12,7 @@ import {
   PanelLeftOpen,
   Plus,
   Settings,
+  X,
 } from "lucide-react";
 
 import { APP_CONFIG } from "@/config/app";
@@ -30,9 +31,11 @@ const NAV_ITEMS = [
 export function Sidebar({
   onNavigate,
   forceExpanded = false,
+  onRequestClose,
 }: {
   onNavigate?: () => void;
   forceExpanded?: boolean;
+  onRequestClose?: () => void;
 } = {}) {
   const pathname = usePathname();
   const { openCreateProject } = useProjectCreation();
@@ -47,7 +50,11 @@ export function Sidebar({
       data-collapsed={!showLabels}
       className={cn(
         "flex h-full shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200",
-        showLabels ? "w-[var(--sidebar-width)]" : "w-[var(--sidebar-width-collapsed)]",
+        forceExpanded
+          ? "w-full border-r-0"
+          : showLabels
+            ? "w-[var(--sidebar-width)]"
+            : "w-[var(--sidebar-width-collapsed)]",
       )}
     >
       <div className="flex h-14 items-center gap-2 border-b border-border px-3">
@@ -55,7 +62,19 @@ export function Sidebar({
           <Clapperboard className="h-4 w-4" aria-hidden />
         </div>
         {showLabels ? (
-          <span className="truncate text-sm font-semibold tracking-tight">{APP_CONFIG.name}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">
+            {APP_CONFIG.name}
+          </span>
+        ) : null}
+        {onRequestClose ? (
+          <button
+            type="button"
+            onClick={onRequestClose}
+            aria-label="Close navigation"
+            className="touch-target ml-auto inline-flex h-9 w-9 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
         ) : null}
       </div>
 

@@ -16,6 +16,12 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { BackupManagerDialog } from "@/features/projects/project-dialogs";
 import type { StudioProject } from "@/features/projects/types";
 import { useEditor } from "@/features/video-editor/editor-store";
@@ -51,7 +57,6 @@ export function EditorToolbar({
   const [exportOpen, setExportOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [overflowOpen, setOverflowOpen] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -93,13 +98,13 @@ export function EditorToolbar({
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar px-2 sm:gap-3 sm:px-3">
-      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-        <Button asChild variant="ghost" size="icon" className="touch-target" aria-label="Back to projects">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+        <Button asChild variant="ghost" size="icon" className="touch-target shrink-0" aria-label="Back to projects">
           <Link href="/projects">
             <ArrowLeft className="h-4 w-4" aria-hidden />
           </Link>
         </Button>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold" title={projectName}>
             {projectName}
           </p>
@@ -107,7 +112,7 @@ export function EditorToolbar({
             Local project · auto-saved to workspace
           </p>
         </div>
-        <Badge variant={badgeVariant} className="shrink-0">
+        <Badge variant={badgeVariant} className="hidden max-w-[7rem] truncate sm:inline-flex">
           {SAVE_STATUS_LABEL[effectiveStatus] ?? effectiveStatus}
         </Badge>
         {recoveryAvailable && onOpenRecovery ? (
@@ -164,75 +169,52 @@ export function EditorToolbar({
         >
           <Redo2 className="h-4 w-4" aria-hidden />
         </Button>
-        <div className="relative sm:hidden">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="touch-target"
-            aria-label="More actions"
-            aria-expanded={overflowOpen}
-            onClick={() => setOverflowOpen((open) => !open)}
-          >
-            <MoreHorizontal className="h-4 w-4" aria-hidden />
-          </Button>
-          {overflowOpen ? (
-            <div
-              role="menu"
-              className="absolute right-0 top-full z-[var(--z-overlay)] mt-1 w-44 rounded-md border border-border bg-panel p-1 shadow-md"
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="touch-target sm:hidden"
+              aria-label="More actions"
             >
-              {recoveryAvailable && onOpenRecovery ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-accent"
-                  onClick={() => {
-                    setOverflowOpen(false);
-                    onOpenRecovery();
-                  }}
-                >
-                  Recover
-                </button>
-              ) : null}
-              <button
-                type="button"
-                role="menuitem"
-                className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-accent"
-                onClick={() => {
-                  setOverflowOpen(false);
-                  setBackupsOpen(true);
-                }}
+              <MoreHorizontal className="h-4 w-4" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" collisionPadding={12} className="min-w-[11rem]">
+            {recoveryAvailable && onOpenRecovery ? (
+              <DropdownMenuItem
+                className="touch-target"
+                onSelect={() => onOpenRecovery()}
               >
-                <History className="h-4 w-4" aria-hidden />
-                Backups
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-accent"
-                onClick={() => {
-                  setOverflowOpen(false);
-                  setSettingsOpen(true);
-                }}
-              >
-                <Settings2 className="h-4 w-4" aria-hidden />
-                Settings
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-accent"
-                disabled={state.saveStatus === "saved" || state.saveStatus === "saving"}
-                onClick={() => {
-                  setOverflowOpen(false);
-                  void saveNow();
-                }}
-              >
-                <Save className="h-4 w-4" aria-hidden />
-                Save
-              </button>
-            </div>
-          ) : null}
-        </div>
+                Recover
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem
+              className="touch-target"
+              onSelect={() => setBackupsOpen(true)}
+            >
+              <History className="h-4 w-4" aria-hidden />
+              Backups
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="touch-target"
+              onSelect={() => setSettingsOpen(true)}
+            >
+              <Settings2 className="h-4 w-4" aria-hidden />
+              Settings
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="touch-target"
+              disabled={state.saveStatus === "saved" || state.saveStatus === "saving"}
+              onSelect={() => {
+                void saveNow();
+              }}
+            >
+              <Save className="h-4 w-4" aria-hidden />
+              Save
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           variant="ghost"
           size="icon"

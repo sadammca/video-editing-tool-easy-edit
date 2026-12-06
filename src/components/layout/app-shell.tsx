@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Menu, X } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { Menu } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useIsDesktopEditor } from "@/hooks/use-media-query";
@@ -19,6 +19,26 @@ export function AppShell({ title, children }: AppShellProps) {
   const isDesktop = useIsDesktopEditor();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const navOpen = isDesktop ? false : mobileNavOpen;
+  const navId = useId();
+
+  useEffect(() => {
+    if (!navOpen) {
+      return;
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [navOpen]);
 
   return (
     <div className="editor-shell-height flex overflow-hidden bg-background">
@@ -34,8 +54,15 @@ export function AppShell({ title, children }: AppShellProps) {
             aria-label="Close navigation"
             onClick={() => setMobileNavOpen(false)}
           />
-          <div className="relative z-[1] h-full w-[min(100%,18rem)] shadow-lg">
-            <Sidebar onNavigate={() => setMobileNavOpen(false)} forceExpanded />
+          <div
+            id={navId}
+            className="relative z-[1] flex h-full w-[min(100%,18rem)] flex-col bg-sidebar shadow-lg"
+          >
+            <Sidebar
+              onNavigate={() => setMobileNavOpen(false)}
+              forceExpanded
+              onRequestClose={() => setMobileNavOpen(false)}
+            />
           </div>
         </div>
       ) : null}
@@ -49,9 +76,10 @@ export function AppShell({ title, children }: AppShellProps) {
             className="ml-2 touch-target md:hidden"
             aria-label="Open navigation"
             aria-expanded={navOpen}
+            aria-controls={navId}
             onClick={() => setMobileNavOpen(true)}
           >
-            {navOpen ? <X className="h-4 w-4" aria-hidden /> : <Menu className="h-4 w-4" aria-hidden />}
+            <Menu className="h-4 w-4" aria-hidden />
           </Button>
           <div className="min-w-0 flex-1">
             <Topbar title={title} />

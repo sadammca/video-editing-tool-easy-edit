@@ -21,7 +21,7 @@ export function LeftToolsPanel({
       className={cn(
         "shrink-0 border-border bg-sidebar",
         horizontal
-          ? "safe-pb flex w-full overflow-x-auto border-t lg:hidden"
+          ? "safe-pb flex w-full border-t lg:hidden"
           : "hidden w-[var(--tools-rail-width)] flex-col border-r lg:flex",
       )}
     >
@@ -33,7 +33,7 @@ export function LeftToolsPanel({
       <div
         className={cn(
           horizontal
-            ? "flex items-stretch gap-1 px-2 py-1.5"
+            ? "scrollbar-thin flex items-stretch gap-1 overflow-x-auto overscroll-x-contain px-2 py-1.5 [-webkit-overflow-scrolling:touch]"
             : "scrollbar-thin flex-1 space-y-1 overflow-y-auto p-2",
         )}
         role="toolbar"
@@ -55,7 +55,7 @@ export function LeftToolsPanel({
               className={cn(
                 "touch-target transition-colors",
                 horizontal
-                  ? "flex min-w-[4.5rem] flex-col items-center gap-1 rounded-md px-2 py-1.5 text-[10px] font-medium"
+                  ? "flex min-h-11 min-w-[4.75rem] shrink-0 flex-col items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[10px] font-medium"
                   : "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm",
                 active
                   ? "bg-primary/10 text-primary"

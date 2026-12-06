@@ -130,7 +130,7 @@ function EditorLayout({
           resolution={resolution}
           forceExpanded
           hideChrome
-          className="flex w-full flex-col"
+          className="flex min-h-0 w-full flex-1 flex-col border-0"
         />
       </EditorSheet>
       <EditorSheet
@@ -139,7 +139,10 @@ function EditorLayout({
         onClose={() => setMobileSheet(null)}
         placement={sheetPlacement}
       >
-        <MediaLibraryPanel project={project} className="flex w-full flex-col" />
+        <MediaLibraryPanel
+          project={project}
+          className="flex min-h-0 w-full flex-1 flex-col border-0"
+        />
       </EditorSheet>
 
       <MissingMediaDialog

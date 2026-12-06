@@ -179,8 +179,12 @@ export function ManagedProjectsBrowser({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1" role="tablist" aria-label="Project sections">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div
+          className="scrollbar-thin -mx-1 flex items-center gap-1 overflow-x-auto overscroll-x-contain px-1 [-webkit-overflow-scrolling:touch]"
+          role="tablist"
+          aria-label="Project sections"
+        >
           {(
             [
               { id: "recent", label: "Recent Projects" },
@@ -195,6 +199,7 @@ export function ManagedProjectsBrowser({
               aria-selected={section === tab.id}
               size="sm"
               variant={section === tab.id ? "default" : "ghost"}
+              className="shrink-0 touch-target"
               onClick={() => setSection(tab.id)}
             >
               {tab.label}
@@ -202,8 +207,8 @@ export function ManagedProjectsBrowser({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-full min-w-[12rem] sm:w-56">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="relative w-full sm:w-56">
             <Search
               className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-text-muted"
               aria-hidden
@@ -221,7 +226,7 @@ export function ManagedProjectsBrowser({
             value={sort}
             onValueChange={(value) => setSort(value as ProjectSortMode)}
           >
-            <SelectTrigger className="w-44" aria-label="Sort projects">
+            <SelectTrigger className="w-full touch-target sm:w-44" aria-label="Sort projects">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

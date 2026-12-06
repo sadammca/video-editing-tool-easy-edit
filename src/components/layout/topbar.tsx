@@ -12,7 +12,7 @@ export function Topbar({ title }: { title: string }) {
   const isDesktop = service?.info.isDesktop ?? false;
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-1/60 px-3 backdrop-blur sm:px-6 md:border-b">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 bg-transparent px-3 sm:px-6 md:border-b md:border-border md:bg-surface-1/60 md:backdrop-blur">
       <h1 className="truncate text-sm font-semibold tracking-tight">{title}</h1>
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
