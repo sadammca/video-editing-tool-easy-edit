@@ -46,6 +46,9 @@
 | Silent-video probe (F-14) | `ffprobe` on `tests/fixtures/sample.webm` reports no audio streams |
 | `Cargo.lock` | Generated at `src-tauri/Cargo.lock` |
 | Identifier | `com.easyediting.desktop` |
+| `pnpm typecheck` / `lint` / `test` / `build` / `audit` | Pass (165 unit tests; lint 0 errors; audit clean) |
+| `pnpm test:e2e` | 20 passed (`--grep-invert "export probe"`) |
+| Bundle notices | `LICENSE` + `THIRD_PARTY_NOTICES.md` in app Resources |
 
 Installer artifact path (local build tree, not published):  
 `src-tauri/target/release/bundle/dmg/Easy Editing_0.1.0_aarch64.dmg`

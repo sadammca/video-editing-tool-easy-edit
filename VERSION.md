@@ -25,10 +25,10 @@ Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`, optional `-rc.N` / `-beta.N` suf
 
 ## Where it is shown
 
-Settings -> "About Easy Editing" shows the version, build target (web or desktop) and channel. `app_info` in the Rust backend reports the Cargo package version on desktop (unverified: not compiled).
+Settings -> "About Easy Editing" shows the version, build target (web or desktop) and channel. `app_info` in the Rust backend reports the Cargo package version on desktop (compiled in sale-readiness pass).
 
 ## History
 
 | Version | Notes |
 |---------|-------|
-| 0.1.0 | Phases 01-10 as documented in `CHANGELOG.md`. No tagged release exists because the repository is not under version control. |
+| 0.1.0 | Phases 01-10 plus sale-readiness desktop verify (`CHANGELOG.md`, `docs/SALE-READINESS.md`). Tag `v0.1.0` marks source/eval sale readiness, not a 1.0.0 production release. |

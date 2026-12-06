@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented here.
 
+## [0.1.0] — Sale readiness (desktop verify + PATH FFmpeg policy)
+
+Status: pre-release. Suitable for **source/asset sale and browser evaluation**. Not a warranted paid desktop SKU while `[COPYRIGHT_HOLDER]` remains unset (see `docs/SALE-READINESS.md`).
+
+### Added
+
+- Desktop FFmpeg PATH policy: require FFmpeg **4.4+** with **libx264**; gate WebM on `libvpx-vp9`; surface reason strings from `export_capabilities`.
+- `src-tauri/Cargo.lock`; macOS arm64 `.app` + DMG bundling; bundle `LICENSE` + `THIRD_PARTY_NOTICES.md` into app Resources.
+- Sale-readiness evidence in `docs/SALE-READINESS.md`; About screen clarifies placeholder copyright + PATH FFmpeg.
+
+### Verified
+
+- `pnpm rust:check` / `pnpm rust:test` (14 tests), `pnpm desktop:build` on macOS arm64 with Rust 1.100.1 and Homebrew FFmpeg 9.1.
+- CSP string embedded in release binary (S-8); security path/FFmpeg-arg unit tests (S-1/S-2).
+
+### Fixed
+
+- Layout e2e matrix: assert Export chrome is visible/disabled on empty projects (dialog open covered by export e2e).
+- Background fixture in `detach-removed-media.test.ts` missing `scale`/`x`/`y`/`blur` (blocked desktop typecheck).
+- Tauri icon bundling failure on `henry.w@example.net` (use `256x256.png`); bundle id `com.easyediting.desktop`.
+
 ## [0.1.0] — Phase 10 (final QA, security audit, release preparation)
 
 Status: pre-release. **Not ready for production** (see `docs/release/final-release-audit.md`).
